@@ -1,0 +1,136 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated painter profile storing coins, hints, streak, unlocked artworks, and claimed artwork rewards.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the atelier header."
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Gold coins earned from completing paintings and daily bonuses, used to unlock artworks and hints."
+        },
+        "hints": {
+          "type": "integer",
+          "description": "Available Happy Color style magnifying-glass hints."
+        },
+        "completedCount": {
+          "type": "integer",
+          "description": "Total number of artworks completed by the user."
+        },
+        "unlockedArtworkIds": {
+          "type": "array",
+          "description": "List of premium/locked artwork IDs unlocked using coins."
+        },
+        "claimedRewardArtworkIds": {
+          "type": "array",
+          "description": "List of artwork IDs whose completion coin reward has already been claimed."
+        },
+        "dailyRewardDate": {
+          "type": "string",
+          "description": "YYYY-MM-DD date string of the last claimed daily bonus, or empty string."
+        },
+        "streakDays": {
+          "type": "integer",
+          "description": "Consecutive daily reward streak count."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "coins",
+        "hints",
+        "completedCount",
+        "unlockedArtworkIds",
+        "claimedRewardArtworkIds",
+        "dailyRewardDate",
+        "streakDays",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ArtworkProgress": {
+      "title": "ArtworkProgress",
+      "description": "Per-artwork color-by-number painting state tracking filled regions and completion status.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "artworkId": {
+          "type": "string",
+          "description": "Unique identifier of the artwork template."
+        },
+        "filledRegionIds": {
+          "type": "array",
+          "description": "List of integer region IDs that have been painted."
+        },
+        "totalRegions": {
+          "type": "integer",
+          "description": "Total paintable regions in this artwork."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["IN_PROGRESS", "COMPLETED"],
+          "description": "Current painting completion status."
+        },
+        "rewardClaimed": {
+          "type": "boolean",
+          "description": "Whether the completion reward has been awarded for this painting run."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when painting started (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when painting progress was last saved (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "artworkId",
+        "filledRegionIds",
+        "totalRegions",
+        "status",
+        "rewardClaimed",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "User atelier profile, coins, hints, streaks, and unlocked artwork collection."
+    },
+    "/users/{userId}/artworks/{artworkId}": {
+      "schema": {
+        "$ref": "#/entities/ArtworkProgress"
+      },
+      "description": "Saved color-by-number painting progress and completion state per artwork."
+    }
+  }
+}

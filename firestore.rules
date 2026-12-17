@@ -1,0 +1,199 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStringList(listVal, maxLen) {
+      return listVal is list &&
+             listVal.size() <= maxLen &&
+             (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidIntList(listVal, maxLen) {
+      return listVal is list &&
+             listVal.size() <= maxLen &&
+             (listVal.size() == 0 || listVal[0] is int);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+               'userId',
+               'displayName',
+               'coins',
+               'hints',
+               'completedCount',
+               'unlockedArtworkIds',
+               'claimedRewardArtworkIds',
+               'dailyRewardDate',
+               'streakDays',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId',
+               'displayName',
+               'coins',
+               'hints',
+               'completedCount',
+               'unlockedArtworkIds',
+               'claimedRewardArtworkIds',
+               'dailyRewardDate',
+               'streakDays',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 60 &&
+             data.coins is int &&
+             data.coins >= 0 &&
+             data.coins <= 1000000 &&
+             data.hints is int &&
+             data.hints >= 0 &&
+             data.hints <= 999 &&
+             data.completedCount is int &&
+             data.completedCount >= 0 &&
+             data.completedCount <= 10000 &&
+             isValidStringList(data.unlockedArtworkIds, 300) &&
+             isValidStringList(data.claimedRewardArtworkIds, 300) &&
+             data.dailyRewardDate is string &&
+             data.dailyRewardDate.size() <= 20 &&
+             data.streakDays is int &&
+             data.streakDays >= 0 &&
+             data.streakDays <= 10000 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidArtworkProgress(data, userId, artworkId) {
+      return data.keys().hasAll([
+               'userId',
+               'artworkId',
+               'filledRegionIds',
+               'totalRegions',
+               'status',
+               'rewardClaimed',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId',
+               'artworkId',
+               'filledRegionIds',
+               'totalRegions',
+               'status',
+               'rewardClaimed',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.artworkId is string &&
+             data.artworkId == artworkId &&
+             data.artworkId.size() >= 1 &&
+             data.artworkId.size() <= 64 &&
+             isValidIntList(data.filledRegionIds, 2500) &&
+             data.totalRegions is int &&
+             data.totalRegions >= 1 &&
+             data.totalRegions <= 2500 &&
+             data.filledRegionIds.size() <= data.totalRegions &&
+             data.status is string &&
+             data.status.size() <= 20 &&
+             (data.status == 'IN_PROGRESS' || data.status == 'COMPLETED') &&
+             data.rewardClaimed is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Update display name
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']) ||
+                         // Action: Spend or earn hints
+                         incoming().diff(existing()).affectedKeys().hasOnly(['hints', 'coins', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['hints', 'updatedAt']) ||
+                         // Action: Unlock an artwork using coins
+                         incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'unlockedArtworkIds', 'updatedAt']) ||
+                         // Action: Claim daily reward bonus
+                         incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'hints', 'dailyRewardDate', 'streakDays', 'updatedAt']) ||
+                         // Action: Award completion reward for finishing a painting
+                         incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'hints', 'completedCount', 'claimedRewardArtworkIds', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['completedCount', 'updatedAt'])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /artworks/{artworkId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(artworkId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(artworkId) &&
+                         isValidArtworkProgress(incoming(), userId, artworkId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(artworkId) &&
+                         isValidArtworkProgress(incoming(), userId, artworkId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().artworkId == existing().artworkId &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().status != 'COMPLETED' &&
+                         (
+                           // Action: Paint regions while in progress
+                           (incoming().status == 'IN_PROGRESS' &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['filledRegionIds', 'totalRegions', 'updatedAt'])) ||
+                           // Action: Complete artwork and mark reward status
+                           (incoming().status == 'COMPLETED' &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['filledRegionIds', 'totalRegions', 'status', 'rewardClaimed', 'updatedAt']))
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(artworkId);
+      }
+    }
+  }
+}

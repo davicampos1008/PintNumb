@@ -1,0 +1,151 @@
+package com.example
+
+import com.example.data.LocalGuestAtelierDataSource
+import com.example.data.artworks.ArtworkCatalog
+import com.example.model.ArtworkCategory
+import com.example.model.Difficulty
+import com.example.update.AppUpdateManager
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.BufferedInputStream
+import java.io.DataInputStream
+import java.io.File
+import java.io.FileInputStream
+
+class PintaNumCatalogIntegrityTest {
+
+    private fun resolveAssetsPbnDir(): File {
+        val candidates = listOf(
+            File("src/main/assets/pbn"),
+            File("app/src/main/assets/pbn")
+        )
+        return candidates.first { it.isDirectory }
+    }
+
+    @Test
+    fun all68Artworks_haveValidPbn2BinaryAssetsMatchingCatalogStats() {
+        val pbnDir = resolveAssetsPbnDir()
+        val artworks = ArtworkCatalog.allArtworks
+        assertEquals("Catalog must contain 68 artworks", 68, artworks.size)
+
+        val uniqueIds = artworks.map { it.id }.toSet()
+        assertEquals("Artwork IDs must be unique", artworks.size, uniqueIds.size)
+
+        for (art in artworks) {
+            val file = File(pbnDir, "${art.id}.pbn")
+            assertTrue("Missing PBN file for ${art.id}: ${file.absolutePath}", file.exists())
+
+            DataInputStream(BufferedInputStream(FileInputStream(file), 16384)).use { dis ->
+                val magic = String(byteArrayOf(dis.readByte(), dis.readByte(), dis.readByte(), dis.readByte()))
+                assertEquals("Invalid PBN magic for ${art.id}", "PBN2", magic)
+
+                val paletteCount = dis.readUnsignedShort()
+                assertEquals("Palette count mismatch for ${art.id}", art.colorCount, paletteCount)
+                for (i in 0 until paletteCount) {
+                    dis.readInt() // argb
+                    val name = dis.readUTF()
+                    assertTrue("Blank color name in ${art.id}", name.isNotBlank())
+                }
+
+                val regionCount = dis.readUnsignedShort()
+                assertEquals("Region count mismatch for ${art.id}", art.totalRegions, regionCount)
+                for (r in 0 until regionCount) {
+                    val id = dis.readUnsignedShort()
+                    assertEquals("Sequential region ID expected in ${art.id}", r, id)
+                    val colorNumber = dis.readUnsignedShort()
+                    assertTrue(
+                        "Out-of-range colorNumber $colorNumber in ${art.id}",
+                        colorNumber in 1..paletteCount
+                    )
+                    dis.readUnsignedShort() // lx
+                    dis.readUnsignedShort() // ly
+                    dis.readUnsignedShort() // lr
+                    val loopCount = dis.readUnsignedByte()
+                    assertTrue("Region $id in ${art.id} must have >=1 loop", loopCount >= 1)
+                    for (li in 0 until loopCount) {
+                        val ptCount = dis.readUnsignedShort()
+                        assertTrue("Loop in ${art.id} region $id must have >=3 points", ptCount >= 3)
+                        for (pi in 0 until ptCount) {
+                            val x = dis.readUnsignedShort()
+                            val y = dis.readUnsignedShort()
+                            assertTrue("X out of 0..10000 in ${art.id}", x in 0..10000)
+                            assertTrue("Y out of 0..10000 in ${art.id}", y in 0..10000)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun everyCategoryAndCinemaSubTheme_hasAllThreeDifficulties() {
+        for (cat in ArtworkCategory.entries) {
+            for (diff in Difficulty.entries) {
+                val list = ArtworkCatalog.filter(cat, diff, null)
+                assertTrue("Missing $cat / $diff artworks", list.isNotEmpty())
+            }
+        }
+        for (sub in ArtworkCatalog.cinemaSubThemes) {
+            for (diff in Difficulty.entries) {
+                val list = ArtworkCatalog.filter(ArtworkCategory.CINEMA, diff, sub)
+                assertTrue("Missing Cinema sub-theme $sub / $diff artworks", list.isNotEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun guestMode_completionAwardsGenerousCoinsAndUnlocksNewArtwork() = runTest {
+        val ds = LocalGuestAtelierDataSource()
+        val initialProfile = ds.observeUserProfile(LocalGuestAtelierDataSource.GUEST_USER_ID).first()!!
+        val starterArt = ArtworkCatalog.getById("hero_spider_skyline")
+        assertNotNull(starterArt)
+
+        // Complete artwork
+        val allRegions = (0 until starterArt!!.totalRegions).toSet()
+        val saveRes = ds.saveArtworkProgress(starterArt.id, allRegions, starterArt.totalRegions, false)
+        assertTrue(saveRes.isSuccess)
+
+        val rewardRes = ds.awardCompletionReward(
+            profile = initialProfile,
+            artworkId = starterArt.id,
+            rewardCoins = starterArt.rewardCoins,
+            rewardHints = starterArt.rewardHints
+        )
+        assertTrue(rewardRes.isSuccess)
+        assertEquals(true, rewardRes.getOrNull())
+
+        val afterReward = ds.observeUserProfile(LocalGuestAtelierDataSource.GUEST_USER_ID).first()!!
+        assertEquals(initialProfile.coins + Difficulty.EASY.rewardCoins, afterReward.coins)
+
+        // Unlock a locked Super-Heróis artwork with earned coins
+        val lockedArt = ArtworkCatalog.getById("hero_cosmos_gems")!!
+        val unlockRes = ds.unlockArtwork(afterReward, lockedArt.id, lockedArt.unlockCost)
+        assertTrue(unlockRes.isSuccess)
+
+        val afterUnlock = ds.observeUserProfile(LocalGuestAtelierDataSource.GUEST_USER_ID).first()!!
+        assertTrue(lockedArt.id in afterUnlock.unlockedArtworkIds)
+    }
+
+    @Test
+    fun appUpdater_normalizesGitHubRepoSlugsAndComparesVersionsCorrectly() {
+        assertEquals("joao/PintaNum", AppUpdateManager.normalizeRepoSlug("joao/PintaNum"))
+        assertEquals("joao/PintaNum", AppUpdateManager.normalizeRepoSlug("https://github.com/joao/PintaNum.git"))
+        assertEquals("joao/PintaNum", AppUpdateManager.normalizeRepoSlug("github.com/joao/PintaNum/releases"))
+        assertEquals("", AppUpdateManager.normalizeRepoSlug("invalid-slug"))
+
+        // Prefer versionCode when present
+        assertTrue(AppUpdateManager.isRemoteNewer(remoteCode = 5, remoteVersionName = "1.0.5", localCode = 4, localVersionName = "1.0.4"))
+        assertFalse(AppUpdateManager.isRemoteNewer(remoteCode = 4, remoteVersionName = "1.0.4", localCode = 4, localVersionName = "1.0.4"))
+        assertFalse(AppUpdateManager.isRemoteNewer(remoteCode = 3, remoteVersionName = "2.0.0", localCode = 4, localVersionName = "1.0.4"))
+
+        // Fallback to SemVer when versionCode is absent
+        assertTrue(AppUpdateManager.isRemoteNewer(remoteCode = 0, remoteVersionName = "v1.2.0", localCode = 1, localVersionName = "1.1.9"))
+        assertFalse(AppUpdateManager.isRemoteNewer(remoteCode = 0, remoteVersionName = "1.0.0", localCode = 1, localVersionName = "1.0.0"))
+        assertTrue(AppUpdateManager.compareSemVer("1.0.10", "1.0.9") > 0)
+    }
+}

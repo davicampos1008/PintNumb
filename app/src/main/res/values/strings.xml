@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">PintaNum</string>
+    <string name="auth_title">Seu Ateliê de Pintura por Números</string>
+    <string name="auth_subtitle">Relaxe preenchendo animais, mandalas, paisagens e cenários mágicos do cinema. Seu progresso e suas moedas ficam salvos na nuvem.</string>
+    <string name="auth_sign_in_google">Entrar com o Google</string>
+    <string name="auth_guest_test_mode">Entrar sem logar (Modo Teste)</string>
+    <string name="auth_guest_test_note">No modo teste, seu progresso fica salvo neste aparelho mesmo ao sair ou atualizar o app.</string>
+    <string name="nav_explore">Explorar</string>
+    <string name="nav_my_works">Minhas Obras</string>
+    <string name="nav_rewards">Recompensas</string>
+    <string name="category_all">Todos</string>
+    <string name="category_animals">Animais</string>
+    <string name="category_mandalas">Mandalas</string>
+    <string name="category_landscapes">Paisagens</string>
+    <string name="category_cinema">Cinema &amp; Séries</string>
+    <string name="difficulty_all">Todas</string>
+    <string name="difficulty_easy">Fácil</string>
+    <string name="difficulty_medium">Médio</string>
+    <string name="difficulty_hard">Difícil</string>
+    <string name="hint_action">Dica</string>
+    <string name="timelapse_action">Ver Timelapse</string>
+    <string name="repaint_action">Pintar de novo</string>
+    <string name="unlock_action">Desbloquear</string>
+    <string name="daily_bonus_title">Baú Diário</string>
+    <string name="daily_bonus_claim">Resgatar</string>
+    <string name="daily_bonus_claimed">Resgatado hoje</string>
+    <string name="sign_out">Sair</string>
+</resources>

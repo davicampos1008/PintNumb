@@ -1,0 +1,699 @@
+package com.example.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Redeem
+import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Redeem
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.TipsAndUpdates
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.R
+import com.example.auth.signOutUser
+import com.example.data.LocalGuestAtelierDataSource
+import com.example.data.SessionPersistenceManager
+import com.example.data.artworks.ArtworkCatalog
+import com.example.data.firebase.PintaNumRepository
+import com.example.ui.auth.AuthScreen
+import com.example.ui.canvas.ColoringScreen
+import com.example.ui.gallery.ExploreScreen
+import com.example.ui.gallery.MyWorksScreen
+import com.example.ui.rewards.RewardsScreen
+import com.example.ui.theme.CoralRose
+import com.example.ui.theme.EmeraldMint
+import com.example.ui.theme.MarigoldGold
+import com.example.ui.theme.RoyalAmethyst
+import com.example.ui.update.UpdateAvailableDialog
+import com.example.ui.update.UpdateSettingsDialog
+import com.example.ui.update.UpdateTopBanner
+import com.example.update.AppUpdateManager
+import com.example.update.UpdateUiState
+import com.example.viewmodel.AtelierUiState
+import com.example.viewmodel.AtelierViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+
+private enum class AtelierTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val tag: String
+) {
+    EXPLORE("Explorar", Icons.Rounded.Explore, Icons.Outlined.Explore, "nav_explore"),
+    MY_WORKS("Minhas Obras", Icons.Rounded.Collections, Icons.Outlined.Collections, "nav_my_works"),
+    REWARDS("Recompensas", Icons.Rounded.Redeem, Icons.Outlined.Redeem, "nav_rewards")
+}
+
+@Composable
+fun PintaNumAppRoot() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val sessionPersistence = remember(context) { SessionPersistenceManager(context) }
+    val updateManager = remember(context) { AppUpdateManager(context) }
+    val updateState by updateManager.state.collectAsStateWithLifecycle()
+
+    var showUpdateSettings by remember { mutableStateOf(false) }
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var isGuestTestMode by remember {
+        mutableStateOf(Firebase.auth.currentUser == null && sessionPersistence.isGuestModeSaved())
+    }
+
+    // Silent background update check on startup — never blocks or slows down UI
+    LaunchedEffect(Unit) {
+        updateManager.checkForUpdates(manual = false)
+    }
+
+    // Refresh install permission state when returning from Android Settings
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                updateManager.refreshInstallPermissionState()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+            if (auth.currentUser != null) {
+                isGuestTestMode = false
+                sessionPersistence.setGuestModeSaved(false)
+            }
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    val hasTopUpdateBanner = updateState is UpdateUiState.Downloading ||
+        updateState is UpdateUiState.ReadyToInstall ||
+        updateState is UpdateUiState.Error ||
+        updateState is UpdateUiState.UpToDate
+
+    val hasUpdateBadge = updateState is UpdateUiState.Available ||
+        updateState is UpdateUiState.ReadyToInstall
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Slim top progress bar during background download / ready-to-install prompt
+        UpdateTopBanner(
+            state = updateState,
+            onCancelDownload = { updateManager.cancelDownload() },
+            onInstallNow = { updateManager.triggerInstall(context) },
+            onRetryDownload = { release -> updateManager.startBackgroundDownload(release) },
+            onDismissMessage = { updateManager.clearStatusMessage() }
+        )
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            val user = currentUser
+            when {
+                user != null -> {
+                    val uid = user.uid
+                    val displayName = user.displayName ?: "Artista"
+                    key(uid) {
+                        AuthenticatedAtelierShell(
+                            currentUserId = uid,
+                            displayName = displayName,
+                            isGuestMode = false,
+                            sessionPersistence = sessionPersistence,
+                            hasExternalTopBanner = hasTopUpdateBanner,
+                            hasUpdateBadge = hasUpdateBadge,
+                            onOpenUpdateSettings = { showUpdateSettings = true },
+                            onSignedOut = { currentUser = null }
+                        )
+                    }
+                }
+
+                isGuestTestMode -> {
+                    key(LocalGuestAtelierDataSource.GUEST_USER_ID) {
+                        AuthenticatedAtelierShell(
+                            currentUserId = LocalGuestAtelierDataSource.GUEST_USER_ID,
+                            displayName = "Visitante",
+                            isGuestMode = true,
+                            sessionPersistence = sessionPersistence,
+                            hasExternalTopBanner = hasTopUpdateBanner,
+                            hasUpdateBadge = hasUpdateBadge,
+                            onOpenUpdateSettings = { showUpdateSettings = true },
+                            onSignedOut = {
+                                sessionPersistence.setGuestModeSaved(false)
+                                isGuestTestMode = false
+                            }
+                        )
+                    }
+                }
+
+                else -> {
+                    AuthScreen(
+                        onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                        onEnterGuestMode = {
+                            sessionPersistence.setGuestModeSaved(true)
+                            isGuestTestMode = true
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    // Update notification dialog: user chooses to download in background or decline
+    val availableState = updateState as? UpdateUiState.Available
+    if (availableState != null) {
+        UpdateAvailableDialog(
+            release = availableState.release,
+            onAcceptDownload = { updateManager.startBackgroundDownload(availableState.release) },
+            onDecline = { updateManager.dismissUpdatePrompt() }
+        )
+    }
+
+    // Manual update check & GitHub repository configuration dialog
+    if (showUpdateSettings) {
+        UpdateSettingsDialog(
+            currentVersionLabel = updateManager.currentVersionLabel(),
+            configuredRepo = updateManager.getConfiguredRepo(),
+            isChecking = updateState is UpdateUiState.Checking,
+            onSaveAndCheck = { repo ->
+                updateManager.setConfiguredRepo(repo)
+                showUpdateSettings = false
+                updateManager.checkForUpdates(manual = true)
+            },
+            onDismiss = { showUpdateSettings = false }
+        )
+    }
+}
+
+@Composable
+private fun AuthenticatedAtelierShell(
+    currentUserId: String,
+    displayName: String,
+    isGuestMode: Boolean,
+    sessionPersistence: SessionPersistenceManager,
+    hasExternalTopBanner: Boolean,
+    hasUpdateBadge: Boolean,
+    onOpenUpdateSettings: () -> Unit,
+    onSignedOut: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val viewModel: AtelierViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val dataSource = if (isGuestMode) {
+                    LocalGuestAtelierDataSource(app)
+                } else {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    val db = FirebaseFirestore.getInstance(databaseId)
+                    PintaNumRepository(db)
+                }
+                AtelierViewModel(
+                    repository = dataSource,
+                    currentUserId = currentUserId,
+                    initialDisplayName = displayName,
+                    sessionPersistence = sessionPersistence
+                )
+            }
+        }
+    )
+
+    // Flush any pending debounced saves immediately whenever app goes to background
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                viewModel.flushPendingSaves()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.flushPendingSaves()
+        }
+    }
+
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val filterState by viewModel.filterState.collectAsStateWithLifecycle()
+    val optimisticFills by viewModel.optimisticFills.collectAsStateWithLifecycle()
+    val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
+    val completionEvent by viewModel.completionEvent.collectAsStateWithLifecycle()
+
+    // Restore last active tab & exact last opened artwork on reopen!
+    var activeTab by remember(currentUserId) {
+        val savedTabName = sessionPersistence.getLastActiveTab(currentUserId)
+        val restored = AtelierTab.entries.firstOrNull { it.name == savedTabName } ?: AtelierTab.EXPLORE
+        mutableStateOf(restored)
+    }
+    var activeArtworkId by remember(currentUserId) {
+        val savedId = sessionPersistence.getLastActiveArtworkId(currentUserId)
+        val validId = savedId?.takeIf { ArtworkCatalog.getById(it) != null }
+        mutableStateOf(validId)
+    }
+
+    fun selectTab(tab: AtelierTab) {
+        activeTab = tab
+        sessionPersistence.setLastActiveTab(currentUserId, tab.name)
+    }
+
+    fun openArtwork(artworkId: String) {
+        activeArtworkId = artworkId
+        sessionPersistence.setLastActiveArtworkId(currentUserId, artworkId)
+    }
+
+    fun closeArtwork() {
+        viewModel.clearCompletionEvent()
+        viewModel.flushPendingSaves()
+        activeArtworkId = null
+        sessionPersistence.setLastActiveArtworkId(currentUserId, null)
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(toastMessage) {
+        val msg = toastMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearToast()
+        }
+    }
+
+    val openArtwork = activeArtworkId?.let { ArtworkCatalog.getById(it) }
+    if (openArtwork != null) {
+        if (uiState is AtelierUiState.Ready) {
+            val ready = uiState as AtelierUiState.Ready
+            val filled = viewModel.getFilledRegions(openArtwork.id, ready.progressMap)
+            val initialResumeState = remember(currentUserId, openArtwork.id) {
+                sessionPersistence.getCanvasResumeState(currentUserId, openArtwork.id)
+            }
+            ColoringScreen(
+                artwork = openArtwork,
+                filledRegions = filled,
+                hintsAvailable = ready.profile.hints.toInt(),
+                completionEvent = completionEvent,
+                onPaintRegion = { regionId -> viewModel.paintRegion(openArtwork, regionId) },
+                onConsumeHint = { onGranted -> viewModel.consumeHint(onGranted) },
+                onResetArtwork = {
+                    sessionPersistence.clearCanvasResumeState(currentUserId, openArtwork.id)
+                    viewModel.resetArtwork(openArtwork.id)
+                },
+                onDismissCompletionEvent = { viewModel.clearCompletionEvent() },
+                onNavigateBack = { closeArtwork() },
+                initialResumeState = initialResumeState,
+                onSaveResumeState = { resumeState ->
+                    sessionPersistence.saveCanvasResumeState(currentUserId, openArtwork.id, resumeState)
+                },
+                hasExternalTopBanner = hasExternalTopBanner
+            )
+            return
+        } else if (uiState is AtelierUiState.Loading) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = CoralRose)
+                }
+            }
+            return
+        }
+    }
+
+    val scaffoldInsets = if (hasExternalTopBanner) {
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    } else {
+        WindowInsets.safeDrawing
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavigationRail = maxWidth >= 700.dp
+
+        Scaffold(
+            contentWindowInsets = scaffoldInsets,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                AtelierTopHeader(
+                    uiState = uiState,
+                    isGuestMode = isGuestMode,
+                    hasUpdateBadge = hasUpdateBadge,
+                    onOpenUpdateSettings = onOpenUpdateSettings,
+                    onSignOut = {
+                        viewModel.flushPendingSaves()
+                        if (isGuestMode) {
+                            onSignedOut()
+                        } else {
+                            signOutUser(
+                                credentialManager = credentialManager,
+                                scope = scope,
+                                onSignOutComplete = onSignedOut
+                            )
+                        }
+                    }
+                )
+            },
+            bottomBar = {
+                if (!useNavigationRail) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        AtelierTab.entries.forEach { tab ->
+                            val selected = activeTab == tab
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { selectTab(tab) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label
+                                    )
+                                },
+                                label = { Text(tab.label) },
+                                modifier = Modifier.testTag(tab.tag)
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (useNavigationRail) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        AtelierTab.entries.forEach { tab ->
+                            val selected = activeTab == tab
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { selectTab(tab) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label
+                                    )
+                                },
+                                label = { Text(tab.label) },
+                                modifier = Modifier.testTag(tab.tag)
+                            )
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f)) {
+                    when (val state = uiState) {
+                        is AtelierUiState.Loading -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = CoralRose)
+                            }
+                        }
+
+                        is AtelierUiState.Error -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer
+                                ) {
+                                    Text(
+                                        text = state.message,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(20.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        is AtelierUiState.Ready -> {
+                            val canClaimDaily = state.profile.dailyRewardDate != viewModel.todayDateKey()
+                            when (activeTab) {
+                                AtelierTab.EXPLORE -> {
+                                    val filtered = remember(filterState) {
+                                        viewModel.filteredArtworks(filterState)
+                                    }
+                                    ExploreScreen(
+                                        profile = state.profile,
+                                        artworks = filtered,
+                                        filterState = filterState,
+                                        progressMap = state.progressMap,
+                                        optimisticFills = optimisticFills,
+                                        canClaimDaily = canClaimDaily,
+                                        onSelectCategory = viewModel::selectCategory,
+                                        onSelectDifficulty = viewModel::selectDifficulty,
+                                        onSelectSubTheme = viewModel::selectSubTheme,
+                                        onOpenArtwork = { artwork -> openArtwork(artwork.id) },
+                                        onUnlockArtwork = { artwork ->
+                                            viewModel.unlockArtwork(artwork) {
+                                                openArtwork(artwork.id)
+                                            }
+                                        },
+                                        onOpenRewards = { selectTab(AtelierTab.REWARDS) }
+                                    )
+                                }
+
+                                AtelierTab.MY_WORKS -> {
+                                    MyWorksScreen(
+                                        progressMap = state.progressMap,
+                                        optimisticFills = optimisticFills,
+                                        onOpenArtwork = { artwork -> openArtwork(artwork.id) },
+                                        onGoExplore = { selectTab(AtelierTab.EXPLORE) }
+                                    )
+                                }
+
+                                AtelierTab.REWARDS -> {
+                                    RewardsScreen(
+                                        profile = state.profile,
+                                        canClaimDaily = canClaimDaily,
+                                        onClaimDailyReward = viewModel::claimDailyReward,
+                                        onBuyHintPack = viewModel::buyHintPack,
+                                        onUnlockArtwork = { artwork ->
+                                            viewModel.unlockArtwork(artwork) {
+                                                openArtwork(artwork.id)
+                                            }
+                                        },
+                                        onOpenArtwork = { artwork -> openArtwork(artwork.id) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AtelierTopHeader(
+    uiState: AtelierUiState,
+    isGuestMode: Boolean,
+    hasUpdateBadge: Boolean,
+    onOpenUpdateSettings: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "PintaNum",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = CoralRose
+                    )
+                    if (isGuestMode) {
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = RoyalAmethyst.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = "Modo Teste",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RoyalAmethyst,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+                if (uiState is AtelierUiState.Ready) {
+                    Text(
+                        text = if (isGuestMode) {
+                            "Progresso salvo no dispositivo"
+                        } else {
+                            "Olá, ${uiState.profile.displayName.substringBefore(" ")}!"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (uiState is AtelierUiState.Ready) {
+                // Coins balance pill
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MarigoldGold.copy(alpha = 0.16f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MonetizationOn,
+                            contentDescription = "Moedas",
+                            tint = MarigoldGold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = uiState.profile.coins.toString(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                // Hints balance pill
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = RoyalAmethyst.copy(alpha = 0.14f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.TipsAndUpdates,
+                            contentDescription = "Dicas",
+                            tint = RoyalAmethyst,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = uiState.profile.hints.toString(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onOpenUpdateSettings,
+                modifier = Modifier.testTag("check_updates_button")
+            ) {
+                BadgedBox(
+                    badge = {
+                        if (hasUpdateBadge) {
+                            Badge(containerColor = EmeraldMint)
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = "Verificar atualizações",
+                        tint = if (hasUpdateBadge) EmeraldMint else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onSignOut,
+                modifier = Modifier.testTag("sign_out_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                    contentDescription = "Sair da conta",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}

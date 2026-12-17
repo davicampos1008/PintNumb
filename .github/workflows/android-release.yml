@@ -1,0 +1,182 @@
+name: Build & Release PintaNum APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Nome da versão (ex: 1.2.0). Deixe vazio para gerar automaticamente."
+        required: false
+        default: ""
+      release_notes:
+        description: "Notas da atualização mostradas dentro do app"
+        required: false
+        default: "Novas melhorias, otimizações e pinturas no PintaNum!"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build APK & Publish GitHub Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Compute version metadata
+        id: version
+        shell: bash
+        run: |
+          RUN_NUM="${{ github.run_number }}"
+          # Always strictly greater than 1 and monotonically increasing so Android updates in-place
+          VERSION_CODE=$((RUN_NUM + 1))
+
+          if [[ -n "${{ github.event.inputs.version_name }}" ]]; then
+            VERSION_NAME="${{ github.event.inputs.version_name }}"
+            TAG_NAME="v${VERSION_NAME#v}"
+          elif [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TAG_NAME="${{ github.ref_name }}"
+            VERSION_NAME="${TAG_NAME#v}"
+          else
+            VERSION_NAME="1.0.${RUN_NUM}"
+            TAG_NAME="v${VERSION_NAME}"
+          fi
+
+          # Collect recent commit subjects for friendly in-app release notes
+          LAST_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+          if [[ -n "${{ github.event.inputs.release_notes }}" ]]; then
+            NOTES="${{ github.event.inputs.release_notes }}"
+          elif [[ -n "$LAST_TAG" ]]; then
+            NOTES=$(git log "${LAST_TAG}..HEAD" --pretty=format:"• %s" -n 8)
+          else
+            NOTES=$(git log -n 5 --pretty=format:"• %s")
+          fi
+          if [[ -z "$NOTES" ]]; then
+            NOTES="• Melhorias gerais e correções no PintaNum."
+          fi
+
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          {
+            echo "notes<<EOF"
+            echo "$NOTES"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Prepare consistent signing keystore
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [[ -n "$KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_PASSWORD" ]]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
+            echo "build_type=release" >> "$GITHUB_OUTPUT"
+            echo "Using release signing keystore from GitHub Secrets."
+          elif [[ -f "debug.keystore.base64" ]]; then
+            base64 --decode debug.keystore.base64 > debug.keystore
+            echo "build_type=debug" >> "$GITHUB_OUTPUT"
+            echo "Using consistent repository debug.keystore so updates overwrite in-place."
+          else
+            keytool -genkey -v -keystore debug.keystore -storepass android \
+              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=PintaNum,O=Android,C=BR"
+            echo "build_type=debug" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Ensure gradlew is executable
+        run: chmod +x ./gradlew
+
+      - name: Build signed APK
+        env:
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          GITHUB_REPO: ${{ github.repository }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [[ "${{ steps.signing.outputs.build_type }}" == "release" ]]; then
+            ./gradlew :app:assembleRelease --no-daemon
+          else
+            ./gradlew :app:assembleDebug --no-daemon
+          fi
+
+      - name: Package APK & update manifest
+        id: pkg
+        shell: bash
+        run: |
+          mkdir -p release-dist
+          VNAME="${{ steps.version.outputs.version_name }}"
+          VCODE="${{ steps.version.outputs.version_code }}"
+          TAG="${{ steps.version.outputs.tag_name }}"
+          APK_NAME="PintaNum-v${VNAME}.apk"
+
+          if [[ "${{ steps.signing.outputs.build_type }}" == "release" ]]; then
+            SRC_APK="app/build/outputs/apk/release/app-release.apk"
+          else
+            SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
+          fi
+
+          cp "$SRC_APK" "release-dist/${APK_NAME}"
+          APK_SIZE=$(stat -c%s "release-dist/${APK_NAME}")
+          APK_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${APK_NAME}"
+
+          cat <<JSON > release-dist/version.json
+          {
+            "versionCode": ${VCODE},
+            "versionName": "${VNAME}",
+            "tagName": "${TAG}",
+            "apkName": "${APK_NAME}",
+            "apkUrl": "${APK_URL}",
+            "apkSizeBytes": ${APK_SIZE}
+          }
+          JSON
+
+          echo "apk_path=release-dist/${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag_name }}
+          name: "PintaNum v${{ steps.version.outputs.version_name }}"
+          draft: false
+          prerelease: false
+          make_latest: true
+          body: |
+            ### Novidades da versão ${{ steps.version.outputs.version_name }}
+
+            ${{ steps.version.outputs.notes }}
+
+            ---
+            _Atualização automática compatível com o instalador interno do PintaNum (preserva login e progresso)._
+            <!-- versionCode:${{ steps.version.outputs.version_code }} -->
+          files: |
+            ${{ steps.pkg.outputs.apk_path }}
+            release-dist/version.json
