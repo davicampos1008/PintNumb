@@ -49,4 +49,14 @@ class ExampleRobolectricTest {
     assertEquals(certNorm, parsed.signingSha256)
     assertEquals("Correções de login e atualização", parsed.releaseNotes)
   }
+
+  @Test
+  fun `invalid cert hash surfaces sha1 and Firebase Console guidance`() {
+    val sampleSha1 = "DD:90:0F:13:AE:B6:3A:C2:46:0B:AF:E9:9F:62:EC:2D:F4:91:66:2A"
+    val certHashErr = com.google.firebase.auth.FirebaseAuthException("ERROR_INVALID_CERT_HASH", "Invalid cert hash")
+    org.junit.Assert.assertFalse(com.example.auth.shouldAutoFallbackToGoogleWebOAuth(certHashErr, sampleSha1))
+    val msg = com.example.auth.mapAuthFailureMessage(certHashErr, sampleSha1)
+    assertTrue(msg.contains(sampleSha1))
+    assertTrue(msg.contains("Firebase Console", ignoreCase = true))
+  }
 }

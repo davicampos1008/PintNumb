@@ -105,6 +105,42 @@ fun getAppSigningSha1(context: Context): String? = runCatching {
     digest.joinToString(":") { "%02X".format(it) }
 }.getOrNull()
 
+fun getAppSigningSha256(context: Context): String? = runCatching {
+    val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.GET_SIGNING_CERTIFICATES
+        )
+    } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.GET_SIGNATURES
+        )
+    }
+
+    val certBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val signingInfo = pkgInfo.signingInfo
+        val certs = if (signingInfo?.hasMultipleSigners() == true) {
+            signingInfo.apkContentsSigners
+        } else {
+            signingInfo?.signingCertificateHistory
+        }
+        certs?.firstOrNull()?.toByteArray()
+    } else {
+        @Suppress("DEPRECATION")
+        pkgInfo.signatures?.firstOrNull()?.toByteArray()
+    } ?: return null
+
+    val digest = MessageDigest.getInstance("SHA-256").digest(certBytes)
+    digest.joinToString(":") { "%02X".format(it) }
+}.getOrNull()
+
+fun getFirebaseProjectId(context: Context): String? = runCatching {
+    if (!isFirebaseAvailable(context)) return null
+    FirebaseApp.getInstance().options.projectId?.takeIf { it.isNotBlank() }
+}.getOrNull()
+
 /**
  * Resolves `default_web_client_id` dynamically at runtime so compilation never fails
  * if `app/google-services.json` is excluded from a remote Git build environment.
@@ -420,6 +456,7 @@ internal data class CancellationDiagnostic(
 internal fun shouldAutoFallbackToGoogleWebOAuth(error: Throwable, sha1: String? = null): Boolean {
     if (error is FirebaseNetworkException) return false
     if (error is GetCredentialInterruptedException) return false
+    if (error is FirebaseAuthException && error.errorCode == "ERROR_INVALID_CERT_HASH") return false
     if (error is GetCredentialCancellationException) {
         return classifyCancellationDiagnostic(error.message, sha1).isTechnicalFailure
     }
@@ -544,6 +581,10 @@ internal fun mapAuthFailureMessage(error: Throwable, sha1: String? = null): Stri
 
             "ERROR_WEB_CONTEXT_ALREADY_PRESENTED" ->
                 "Já existe uma tela de login aberta. Aguarde um instante e tente novamente."
+
+            "ERROR_INVALID_CERT_HASH" ->
+                "O Firebase bloqueou o login porque a assinatura SHA-1 deste APK do GitHub ainda não está cadastrada no Firebase Console (Configurações do Projeto > Seus apps Android > Adicionar impressão digital). " +
+                    "Assim que cadastrar o SHA-1 abaixo, qualquer conta Google funciona na hora sem precisar reinstalar o app.$sha1Line"
 
             "ERROR_INVALID_CREDENTIAL" ->
                 "Credencial inválida ou recusada pelo servidor. Tente entrar com Google pelo navegador abaixo."

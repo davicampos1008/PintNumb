@@ -1,5 +1,7 @@
 package com.example.ui.auth
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -24,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudDone
@@ -73,6 +78,7 @@ import com.example.auth.attemptAutoSignIn
 import com.example.auth.checkPendingGoogleWebSignIn
 import com.example.auth.createCredentialManagerOrNull
 import com.example.auth.getAppSigningSha1
+import com.example.auth.getFirebaseProjectId
 import com.example.auth.isGoogleLoginConfigured
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.onGoogleWebSignInClicked
@@ -93,6 +99,7 @@ fun AuthScreen(
     val credentialManager = remember(context) { createCredentialManagerOrNull(context) }
     val googleConfigured = remember(context) { isGoogleLoginConfigured(context) }
     val appSha1 = remember(context) { getAppSigningSha1(context) }
+    val firebaseProjectId = remember(context) { getFirebaseProjectId(context) }
     val extraColors = LocalAtelierColors.current
     val latestOnAuthSuccess by rememberUpdatedState(onAuthSuccess)
 
@@ -309,6 +316,7 @@ fun AuthScreen(
                                         errorMessage = errorMessage,
                                         isWarningNotice = isWarningNotice,
                                         appSha1 = appSha1,
+                                        firebaseProjectId = firebaseProjectId,
                                         onGoogleClick = ::launchGoogleSignIn,
                                         onGoogleWebClick = ::launchGoogleWebSignIn,
                                         onEnterGuestMode = onEnterGuestMode
@@ -331,6 +339,7 @@ fun AuthScreen(
                                 errorMessage = errorMessage,
                                 isWarningNotice = isWarningNotice,
                                 appSha1 = appSha1,
+                                firebaseProjectId = firebaseProjectId,
                                 showHighlightsInside = true,
                                 onGoogleClick = ::launchGoogleSignIn,
                                 onGoogleWebClick = ::launchGoogleWebSignIn,
@@ -425,11 +434,13 @@ private fun AuthFormContent(
     errorMessage: String?,
     isWarningNotice: Boolean,
     appSha1: String?,
+    firebaseProjectId: String?,
     showHighlightsInside: Boolean = false,
     onGoogleClick: () -> Unit,
     onGoogleWebClick: () -> Unit,
     onEnterGuestMode: () -> Unit
 ) {
+    val context = LocalContext.current
     val extraColors = LocalAtelierColors.current
     val clipboard = LocalClipboardManager.current
     var sha1Copied by remember(errorMessage) { mutableStateOf(false) }
@@ -526,9 +537,10 @@ private fun AuthFormContent(
             enabled = !isLoading,
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .heightIn(min = 52.dp)
                 .testTag("google_web_sign_in_button")
         ) {
             Icon(
@@ -541,7 +553,8 @@ private fun AuthFormContent(
             Text(
                 text = stringResource(R.string.auth_sign_in_google_browser),
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -553,9 +566,10 @@ private fun AuthFormContent(
         enabled = !isLoading,
         shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .testTag("guest_test_mode_button")
     ) {
         Icon(
@@ -592,8 +606,10 @@ private fun AuthFormContent(
         } else {
             MaterialTheme.colorScheme.onErrorContainer
         }
+        val isCertHashBlocked = errorMessage.contains("assinatura SHA-1 deste APK", ignoreCase = true) ||
+            errorMessage.contains("ERROR_INVALID_CERT_HASH", ignoreCase = true)
         val showCopySha1 = !appSha1.isNullOrBlank() &&
-            errorMessage.contains("SHA-1", ignoreCase = true)
+            (errorMessage.contains("SHA-1", ignoreCase = true) || isCertHashBlocked)
 
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -618,7 +634,7 @@ private fun AuthFormContent(
                     textAlign = TextAlign.Center
                 )
 
-                if (googleConfigured) {
+                if (googleConfigured && !isCertHashBlocked) {
                     Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = onGoogleWebClick,
@@ -630,7 +646,7 @@ private fun AuthFormContent(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("auth_error_web_cta")
                     ) {
                         Icon(
@@ -647,30 +663,70 @@ private fun AuthFormContent(
                 }
 
                 if (showCopySha1 && appSha1 != null) {
-                    Spacer(Modifier.height(6.dp))
-                    TextButton(
+                    Spacer(Modifier.height(8.dp))
+                    Button(
                         onClick = {
                             clipboard.setText(AnnotatedString(appSha1))
                             sha1Copied = true
                         },
-                        modifier = Modifier.testTag("copy_sha1_button")
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("copy_sha1_button")
                     ) {
                         Icon(
                             imageVector = if (sha1Copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                             contentDescription = null,
-                            tint = bannerFg,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (sha1Copied) "SHA-1 copiado!" else "Copiar SHA-1 deste APK",
-                            fontWeight = FontWeight.SemiBold,
-                            color = bannerFg
+                            fontWeight = FontWeight.SemiBold
                         )
+                    }
+
+                    if (!firebaseProjectId.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val url = "https://console.firebase.google.com/project/$firebaseProjectId/settings/general"
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, bannerFg.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("open_firebase_console_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                tint = bannerFg,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Abrir Firebase Console",
+                                fontWeight = FontWeight.SemiBold,
+                                color = bannerFg
+                            )
+                        }
                     }
                 }
 
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
                 TextButton(
                     onClick = onEnterGuestMode,
                     modifier = Modifier.testTag("auth_error_guest_cta")
