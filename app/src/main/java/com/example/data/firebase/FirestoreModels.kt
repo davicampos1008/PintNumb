@@ -36,8 +36,15 @@ data class ArtworkProgressDoc(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    val filledSet: Set<Int>
-        get() = filledRegionIds.map { it.toInt() }.toSet()
+    val filledSet: Set<Int> by lazy(LazyThreadSafetyMode.NONE) {
+        if (filledRegionIds.isEmpty()) {
+            emptySet()
+        } else {
+            HashSet<Int>(filledRegionIds.size * 2).apply {
+                for (id in filledRegionIds) add(id.toInt())
+            }
+        }
+    }
 
     val completed: Boolean
         get() = status == STATUS_COMPLETED

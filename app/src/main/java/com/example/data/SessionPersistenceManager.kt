@@ -97,7 +97,15 @@ class SessionPersistenceManager(context: Context) {
 
     fun saveLocalFilledRegions(userId: String, artworkId: String, regions: Set<Int>) {
         val key = "${artworkKey(userId, artworkId)}_fills"
-        val encoded = if (regions.isEmpty()) "" else regions.sorted().joinToString(",")
+        val encoded = if (regions.isEmpty()) {
+            ""
+        } else {
+            val arr = IntArray(regions.size)
+            var idx = 0
+            for (v in regions) arr[idx++] = v
+            arr.sort()
+            arr.joinToString(",")
+        }
         prefs.edit().putString(key, encoded).apply()
     }
 

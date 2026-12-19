@@ -31,26 +31,16 @@ import com.example.model.Artwork
 import com.example.model.ArtworkGeometry
 import kotlinx.coroutines.CancellationException
 
-private val SoftDesaturatedPreviewFilter: ColorFilter by lazy {
-    val m = ColorMatrix().apply { setToSaturation(0.12f) }
-    val brighten = ColorMatrix(
-        floatArrayOf(
-            0.78f, 0f, 0f, 0f, 52f,
-            0f, 0.78f, 0f, 0f, 52f,
-            0f, 0f, 0.78f, 0f, 52f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    )
-    brighten.timesAssign(m)
-    ColorFilter.colorMatrix(brighten)
+private val MonochromeGrayscaleFilter: ColorFilter by lazy {
+    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 }
 
 enum class PreviewRenderMode {
-    /** Full vibrant Full-HD artwork (completed gallery cards & hero previews) */
+    /** Full vibrant Full-HD artwork (only for completed artworks) */
     FULL_COLOR,
-    /** Happy Color gallery card: full vibrant HD when unstarted/completed, live cached HD region reveal when in progress */
+    /** Pure black-and-white when unstarted; B&W base + vibrant color only on painted regions when in progress */
     PROGRESS_TINTED,
-    /** Pure monochrome sketch preview */
+    /** Pure monochrome sketch line preview */
     LINE_ART
 }
 
@@ -66,6 +56,7 @@ fun ArtworkPreviewCanvas(
     val isInProgress = mode == PreviewRenderMode.PROGRESS_TINTED &&
         filledCount > 0 &&
         filledCount < artwork.totalRegions
+    val isUnstartedOrBW = mode == PreviewRenderMode.PROGRESS_TINTED && filledCount == 0
 
     var thumbBitmap by remember(artwork.drawableResId) {
         mutableStateOf(PbnAssetLoader.getCachedThumbnail(artwork.drawableResId))
@@ -146,7 +137,7 @@ fun ArtworkPreviewCanvas(
     Box(
         modifier = modifier
             .aspectRatio(1f)
-            .background(Color(0xFFF6F2EE))
+            .background(Color(0xFFF3F0EC))
     ) {
         val bmp = thumbBitmap
         when {
@@ -172,29 +163,30 @@ fun ArtworkPreviewCanvas(
                     bitmap = inProgressBitmap!!,
                     contentDescription = artwork.title,
                     contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.Medium,
+                    filterQuality = FilterQuality.Low,
                     modifier = Modifier.fillMaxSize()
                 )
             }
 
-            isInProgress && bmp != null -> {
-                // Soft desaturated sketch shown immediately with zero path overhead while preview renders off-thread
+            (isUnstartedOrBW || isInProgress) && bmp != null -> {
+                // Crisp pure Black & White monochrome preview for any uncompleted artwork
                 Image(
                     bitmap = bmp,
                     contentDescription = artwork.title,
                     contentScale = ContentScale.Crop,
-                    colorFilter = SoftDesaturatedPreviewFilter,
+                    colorFilter = MonochromeGrayscaleFilter,
                     filterQuality = FilterQuality.Low,
                     modifier = Modifier.fillMaxSize()
                 )
             }
 
             bmp != null -> {
+                // Completed artwork shown in full vibrant color
                 Image(
                     bitmap = bmp,
                     contentDescription = artwork.title,
                     contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.Medium,
+                    filterQuality = FilterQuality.Low,
                     modifier = Modifier.fillMaxSize()
                 )
             }

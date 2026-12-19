@@ -13,6 +13,7 @@ import com.example.model.ArtworkCategory
 import com.example.model.Difficulty
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -52,6 +54,7 @@ data class RewardBannerEvent(
     val hintsEarned: Int
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AtelierViewModel(
     private val repository: AtelierDataSource,
     private val currentUserId: String,
@@ -74,36 +77,35 @@ class AtelierViewModel(
     private val _completionEvent = MutableStateFlow<RewardBannerEvent?>(null)
     val completionEvent: StateFlow<RewardBannerEvent?> = _completionEvent.asStateFlow()
 
+    private val syncAttempt = MutableStateFlow(0)
     private val saveJobs = mutableMapOf<String, Job>()
     private val dirtyArtworks = mutableMapOf<String, Pair<Artwork, Set<Int>>>()
 
-    val uiState: StateFlow<AtelierUiState> = combine(
-        repository.observeUserProfile(currentUserId),
-        repository.observeAllArtworkProgress(currentUserId)
-    ) { profile, progressMap ->
-        val resolvedProfile = profile ?: UserProfileDoc(
-            id = currentUserId,
-            userId = currentUserId,
-            displayName = initialDisplayName.ifBlank { "Artista" }
-        )
-        AtelierUiState.Ready(
-            profile = resolvedProfile,
-            progressMap = progressMap
-        ) as AtelierUiState
-    }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Erro ao observar dados do ateliê", rootError)
-            emit(
-                AtelierUiState.Error(
-                    rootError.localizedMessage ?: "Não foi possível carregar seu ateliê."
-                )
+    val uiState: StateFlow<AtelierUiState> = syncAttempt.flatMapLatest {
+        combine(
+            repository.observeUserProfile(currentUserId),
+            repository.observeAllArtworkProgress(currentUserId)
+        ) { profile, progressMap ->
+            val resolvedProfile = profile ?: UserProfileDoc(
+                id = currentUserId,
+                userId = currentUserId,
+                displayName = initialDisplayName.ifBlank { "Artista" }
             )
+            AtelierUiState.Ready(
+                profile = resolvedProfile,
+                progressMap = progressMap
+            ) as AtelierUiState
         }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Erro ao observar dados do ateliê", rootError)
+                emit(AtelierUiState.Error(mapSyncErrorMessage(firestoreError, rootError)))
+            }
+    }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -115,6 +117,36 @@ class AtelierViewModel(
             repository.ensureProfileExists(initialDisplayName).onFailure { err ->
                 Log.w(TAG, "Falha ao inicializar perfil", err)
             }
+        }
+    }
+
+    fun retrySync() {
+        syncAttempt.update { it + 1 }
+        viewModelScope.launch {
+            repository.ensureProfileExists(initialDisplayName).onFailure { err ->
+                Log.w(TAG, "Falha ao re-inicializar perfil", err)
+            }
+        }
+    }
+
+    private fun mapSyncErrorMessage(
+        firestoreError: FirebaseFirestoreException?,
+        rootError: Throwable
+    ): String {
+        return when (firestoreError?.code) {
+            FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "Permissão negada ao acessar seu ateliê na nuvem. Verifique seu login Google ou continue no Modo Teste."
+
+            FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+                "Sua sessão expirou. Saia e entre novamente com o Google, ou continue no Modo Teste."
+
+            FirebaseFirestoreException.Code.UNAVAILABLE,
+            FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+                "Não foi possível conectar com a nuvem. Verifique sua internet ou use o Modo Teste."
+
+            else ->
+                rootError.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "Não foi possível carregar seu ateliê."
         }
     }
 
@@ -173,14 +205,14 @@ class AtelierViewModel(
 
         val updatedFilled = currentFilled + regionId
         _optimisticFills.update { it + (artwork.id to updatedFilled) }
-
-        // Instant non-blocking disk mirror so even immediate app kill preserves every painted region
-        sessionPersistence?.saveLocalFilledRegions(currentUserId, artwork.id, updatedFilled)
         dirtyArtworks[artwork.id] = artwork to updatedFilled
 
         val justCompleted = updatedFilled.size >= artwork.totalRegions
         saveJobs[artwork.id]?.cancel()
         saveJobs[artwork.id] = viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                sessionPersistence?.saveLocalFilledRegions(currentUserId, artwork.id, updatedFilled)
+            }
             if (!justCompleted) {
                 delay(280L)
             }
@@ -200,6 +232,9 @@ class AtelierViewModel(
             saveJobs[artwork.id]?.cancel()
             val isComplete = filled.size >= artwork.totalRegions
             saveJobs[artwork.id] = viewModelScope.launch {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    sessionPersistence?.saveLocalFilledRegions(currentUserId, artwork.id, filled)
+                }
                 persistArtworkSnapshot(artwork, filled, isComplete)
             }
         }

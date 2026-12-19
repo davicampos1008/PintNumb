@@ -1,5 +1,6 @@
 package com.example.ui.auth
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,8 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +37,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,11 +55,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.attemptAutoSignIn
+import com.example.auth.createCredentialManagerOrNull
+import com.example.auth.isGoogleLoginConfigured
 import com.example.auth.onGoogleSignInClicked
 import com.example.ui.theme.CoralRose
 import com.example.ui.theme.MarigoldGold
@@ -65,25 +69,29 @@ import com.example.ui.theme.RoyalAmethyst
 
 @Composable
 fun AuthScreen(
+    skipAutoSignIn: Boolean = false,
     onAuthSuccess: () -> Unit,
     onEnterGuestMode: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) { createCredentialManagerOrNull(context) }
+    val googleConfigured = remember(context) { isGoogleLoginConfigured(context) }
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Attempt silent authorized sign-in once on launch
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = { /* Stay on welcome screen for interactive Google Sign-In */ },
-            scope = scope
-        )
+    // Attempt silent authorized sign-in once on launch unless user explicitly signed out
+    LaunchedEffect(skipAutoSignIn) {
+        if (!skipAutoSignIn && googleConfigured) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = { /* Stay on welcome screen for interactive Google Sign-In */ },
+                scope = scope
+            )
+        }
     }
 
     Scaffold(
@@ -200,7 +208,35 @@ fun AuthScreen(
                     )
                 }
 
-                Spacer(Modifier.height(28.dp))
+                if (!googleConfigured && errorMessage == null) {
+                    Spacer(Modifier.height(16.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MarigoldGold.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, MarigoldGold.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = MarigoldGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "APK sem google-services.json: para ativar o Login Google nos builds do GitHub, adicione o secret GOOGLE_SERVICES_JSON no repositório — ou entre direto no Modo Teste abaixo.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(24.dp))
 
                 // Visible Interactive Sign in with Google button (mandatory fallback & primary CTA)
                 Button(
@@ -284,19 +320,36 @@ fun AuthScreen(
                 )
 
                 if (errorMessage != null) {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_error_banner")
                     ) {
-                        Text(
-                            text = errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            TextButton(
+                                onClick = onEnterGuestMode,
+                                modifier = Modifier.testTag("auth_error_guest_cta")
+                            ) {
+                                Text(
+                                    text = "Continuar no Modo Teste agora",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
                     }
                 }
             }

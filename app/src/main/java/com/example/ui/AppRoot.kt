@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
@@ -29,6 +32,8 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TipsAndUpdates
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,11 +42,13 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,11 +60,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -67,6 +75,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.auth.createCredentialManagerOrNull
 import com.example.auth.isFirebaseAvailable
 import com.example.auth.signOutUser
 import com.example.data.LocalGuestAtelierDataSource
@@ -115,6 +124,7 @@ fun PintaNumAppRoot() {
 
     val firebaseReady = remember(context) { isFirebaseAvailable(context) }
     var showUpdateSettings by remember { mutableStateOf(false) }
+    var skipAutoSignIn by remember { mutableStateOf(false) }
     var currentUser by remember {
         mutableStateOf(if (firebaseReady) Firebase.auth.currentUser else null)
     }
@@ -143,6 +153,7 @@ fun PintaNumAppRoot() {
             val listener = FirebaseAuth.AuthStateListener { auth ->
                 currentUser = auth.currentUser
                 if (auth.currentUser != null) {
+                    skipAutoSignIn = false
                     isGuestTestMode = false
                     sessionPersistence.setGuestModeSaved(false)
                 }
@@ -189,7 +200,15 @@ fun PintaNumAppRoot() {
                             hasExternalTopBanner = hasTopUpdateBanner,
                             hasUpdateBadge = hasUpdateBadge,
                             onOpenUpdateSettings = { showUpdateSettings = true },
-                            onSignedOut = { currentUser = null }
+                            onSwitchToGuestMode = {
+                                sessionPersistence.setGuestModeSaved(true)
+                                isGuestTestMode = true
+                                currentUser = null
+                            },
+                            onSignedOut = {
+                                skipAutoSignIn = true
+                                currentUser = null
+                            }
                         )
                     }
                 }
@@ -204,7 +223,9 @@ fun PintaNumAppRoot() {
                             hasExternalTopBanner = hasTopUpdateBanner,
                             hasUpdateBadge = hasUpdateBadge,
                             onOpenUpdateSettings = { showUpdateSettings = true },
+                            onSwitchToGuestMode = {},
                             onSignedOut = {
+                                skipAutoSignIn = true
                                 sessionPersistence.setGuestModeSaved(false)
                                 isGuestTestMode = false
                             }
@@ -214,10 +235,13 @@ fun PintaNumAppRoot() {
 
                 else -> {
                     AuthScreen(
+                        skipAutoSignIn = skipAutoSignIn,
                         onAuthSuccess = {
+                            skipAutoSignIn = false
                             currentUser = if (firebaseReady) Firebase.auth.currentUser else null
                         },
                         onEnterGuestMode = {
+                            skipAutoSignIn = false
                             sessionPersistence.setGuestModeSaved(true)
                             isGuestTestMode = true
                         }
@@ -262,12 +286,13 @@ private fun AuthenticatedAtelierShell(
     hasExternalTopBanner: Boolean,
     hasUpdateBadge: Boolean,
     onOpenUpdateSettings: () -> Unit,
+    onSwitchToGuestMode: () -> Unit,
     onSignedOut: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) { createCredentialManagerOrNull(context) }
 
     val viewModel: AtelierViewModel = viewModel(
         key = currentUserId,
@@ -312,6 +337,8 @@ private fun AuthenticatedAtelierShell(
     val optimisticFills by viewModel.optimisticFills.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val completionEvent by viewModel.completionEvent.collectAsStateWithLifecycle()
+
+    val exploreGridState = rememberLazyGridState()
 
     // Restore last active tab & exact last opened artwork on reopen!
     var activeTab by remember(currentUserId) {
@@ -500,14 +527,75 @@ private fun AuthenticatedAtelierShell(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(22.dp),
-                                    color = MaterialTheme.colorScheme.errorContainer
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    modifier = Modifier.widthIn(max = 460.dp)
                                 ) {
-                                    Text(
-                                        text = state.message,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.padding(20.dp)
-                                    )
+                                    Column(
+                                        modifier = Modifier.padding(20.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = "Ops, erro ao carregar sua conta",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            text = state.message,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Spacer(Modifier.height(16.dp))
+                                        Button(
+                                            onClick = { viewModel.retrySync() },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = CoralRose,
+                                                contentColor = Color.White
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("retry_sync_button")
+                                        ) {
+                                            Text("Tentar novamente")
+                                        }
+                                        if (!isGuestMode) {
+                                            Spacer(Modifier.height(8.dp))
+                                            OutlinedButton(
+                                                onClick = {
+                                                    signOutUser(
+                                                        context = context,
+                                                        credentialManager = credentialManager,
+                                                        scope = scope,
+                                                        onSignOutComplete = onSwitchToGuestMode
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("error_switch_guest_button")
+                                            ) {
+                                                Text("Usar Modo Teste (offline)")
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                            TextButton(
+                                                onClick = {
+                                                    signOutUser(
+                                                        context = context,
+                                                        credentialManager = credentialManager,
+                                                        scope = scope,
+                                                        onSignOutComplete = onSignedOut
+                                                    )
+                                                },
+                                                modifier = Modifier.testTag("error_sign_out_button")
+                                            ) {
+                                                Text(
+                                                    text = "Voltar para a tela de login",
+                                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -535,7 +623,8 @@ private fun AuthenticatedAtelierShell(
                                                 openArtwork(artwork.id)
                                             }
                                         },
-                                        onOpenRewards = { selectTab(AtelierTab.REWARDS) }
+                                        onOpenRewards = { selectTab(AtelierTab.REWARDS) },
+                                        gridState = exploreGridState
                                     )
                                 }
 

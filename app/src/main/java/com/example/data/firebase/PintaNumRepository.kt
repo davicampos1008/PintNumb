@@ -12,6 +12,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
@@ -35,6 +36,45 @@ class PintaNumRepository(
             throw IllegalStateException("Usuário precisa estar autenticado com Google.")
         }
         return uid
+    }
+
+    private fun isTransientFirestoreError(error: Throwable): Boolean {
+        val fsError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        return when (fsError?.code) {
+            FirebaseFirestoreException.Code.UNAVAILABLE,
+            FirebaseFirestoreException.Code.ABORTED,
+            FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> true
+            else -> false
+        }
+    }
+
+    private fun isNotFoundError(error: Throwable): Boolean {
+        val fsError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        return fsError?.code == FirebaseFirestoreException.Code.NOT_FOUND
+    }
+
+    private suspend fun updateProfileWithRecovery(
+        uid: String,
+        fallbackDisplayName: String,
+        fields: Map<String, Any>
+    ) {
+        val docRef = db.collection("users").document(uid)
+        try {
+            docRef.update(fields).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isNotFoundError(e)) {
+                ensureProfileExists(fallbackDisplayName).getOrThrow()
+                docRef.update(fields).await()
+            } else {
+                throw e
+            }
+        }
     }
 
     override fun observeUserProfile(userId: String): Flow<UserProfileDoc?> = flow {
@@ -95,35 +135,46 @@ class PintaNumRepository(
 
     override suspend fun ensureProfileExists(displayName: String): Result<Unit> {
         var docPath = "users/unauthenticated"
-        return try {
-            val uid = requireUserId()
-            val docRef = db.collection("users").document(uid)
-            docPath = docRef.path
-            val snap = docRef.get().await()
-            if (!snap.exists()) {
-                val safeName = displayName.trim().ifBlank { "Artista" }.take(60)
-                val payload = mapOf(
-                    "userId" to uid,
-                    "displayName" to safeName,
-                    "coins" to INITIAL_COINS,
-                    "hints" to INITIAL_HINTS,
-                    "completedCount" to 0L,
-                    "unlockedArtworkIds" to emptyList<String>(),
-                    "claimedRewardArtworkIds" to emptyList<String>(),
-                    "dailyRewardDate" to "",
-                    "streakDays" to 0L,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.set(payload).await()
+        var lastError: Exception? = null
+        repeat(3) { attempt ->
+            try {
+                val uid = requireUserId()
+                val docRef = db.collection("users").document(uid)
+                docPath = docRef.path
+                val snap = docRef.get().await()
+                if (!snap.exists()) {
+                    val safeName = displayName.trim().ifBlank { "Artista" }.take(60)
+                    val payload = mapOf(
+                        "userId" to uid,
+                        "displayName" to safeName,
+                        "coins" to INITIAL_COINS,
+                        "hints" to INITIAL_HINTS,
+                        "completedCount" to 0L,
+                        "unlockedArtworkIds" to emptyList<String>(),
+                        "claimedRewardArtworkIds" to emptyList<String>(),
+                        "dailyRewardDate" to "",
+                        "streakDays" to 0L,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    docRef.set(payload).await()
+                }
+                return Result.success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                if (attempt < 2 && isTransientFirestoreError(e)) {
+                    delay(450L * (attempt + 1))
+                } else {
+                    handleFirestoreError(e, OperationType.CREATE, docPath)
+                    return Result.failure(e)
+                }
             }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
-            Result.failure(e)
         }
+        val finalError = lastError ?: IllegalStateException("Falha ao inicializar perfil.")
+        handleFirestoreError(finalError, OperationType.CREATE, docPath)
+        return Result.failure(finalError)
     }
 
     override suspend fun saveArtworkProgress(
@@ -152,35 +203,41 @@ class PintaNumRepository(
                 ArtworkProgressDoc.STATUS_IN_PROGRESS
             }
 
-            if (!existingDocExists) {
-                val createPayload = mapOf(
-                    "userId" to uid,
-                    "artworkId" to artworkId,
-                    "filledRegionIds" to sortedLongs,
-                    "totalRegions" to totalRegions.toLong(),
-                    "status" to targetStatus,
-                    "rewardClaimed" to isNowComplete,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.set(createPayload).await()
-            } else if (isNowComplete) {
-                val completePayload = mapOf(
-                    "filledRegionIds" to sortedLongs,
-                    "totalRegions" to totalRegions.toLong(),
-                    "status" to ArtworkProgressDoc.STATUS_COMPLETED,
-                    "rewardClaimed" to true,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.update(completePayload).await()
-            } else {
-                val updatePayload = mapOf(
-                    "filledRegionIds" to sortedLongs,
-                    "totalRegions" to totalRegions.toLong(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.update(updatePayload).await()
-            }
+            db.runTransaction { tx ->
+                val snap = tx.get(docRef)
+                if (!snap.exists()) {
+                    val createPayload = mapOf(
+                        "userId" to uid,
+                        "artworkId" to artworkId,
+                        "filledRegionIds" to sortedLongs,
+                        "totalRegions" to totalRegions.toLong(),
+                        "status" to targetStatus,
+                        "rewardClaimed" to isNowComplete,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    tx.set(docRef, createPayload)
+                } else if (snap.getString("status") == ArtworkProgressDoc.STATUS_COMPLETED) {
+                    // Preserve completed status cleanly without violating immutable completion rule
+                } else if (isNowComplete) {
+                    val completePayload = mapOf(
+                        "filledRegionIds" to sortedLongs,
+                        "totalRegions" to totalRegions.toLong(),
+                        "status" to ArtworkProgressDoc.STATUS_COMPLETED,
+                        "rewardClaimed" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    tx.update(docRef, completePayload)
+                } else {
+                    val updatePayload = mapOf(
+                        "filledRegionIds" to sortedLongs,
+                        "totalRegions" to totalRegions.toLong(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    tx.update(docRef, updatePayload)
+                }
+                null
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -203,18 +260,19 @@ class PintaNumRepository(
         var docPath = "users/unauthenticated"
         return try {
             val uid = requireUserId()
-            val docRef = db.collection("users").document(uid)
-            docPath = docRef.path
+            docPath = "users/$uid"
 
             val alreadyClaimed = artworkId in profile.claimedRewardArtworkIds
             if (alreadyClaimed) {
                 val nextCompleted = (profile.completedCount + 1L).coerceAtMost(10000L)
-                docRef.update(
-                    mapOf(
+                updateProfileWithRecovery(
+                    uid = uid,
+                    fallbackDisplayName = profile.displayName,
+                    fields = mapOf(
                         "completedCount" to nextCompleted,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                ).await()
+                )
                 return Result.success(false)
             }
 
@@ -223,15 +281,17 @@ class PintaNumRepository(
             val nextCompleted = (profile.completedCount + 1L).coerceAtMost(10000L)
             val nextClaimed = (profile.claimedRewardArtworkIds + artworkId).distinct().take(300)
 
-            docRef.update(
-                mapOf(
+            updateProfileWithRecovery(
+                uid = uid,
+                fallbackDisplayName = profile.displayName,
+                fields = mapOf(
                     "coins" to nextCoins,
                     "hints" to nextHints,
                     "completedCount" to nextCompleted,
                     "claimedRewardArtworkIds" to nextClaimed,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
             Result.success(true)
         } catch (e: CancellationException) {
             throw e
@@ -251,18 +311,19 @@ class PintaNumRepository(
             val uid = requireUserId()
             require(artworkId.isNotBlank() && artworkId.length <= 64) { "ID inválido." }
             require(cost >= 0 && profile.coins >= cost) { "Moedas insuficientes." }
-            val docRef = db.collection("users").document(uid)
-            docPath = docRef.path
+            docPath = "users/$uid"
 
             val nextCoins = (profile.coins - cost.toLong()).coerceAtLeast(0L)
             val nextUnlocked = (profile.unlockedArtworkIds + artworkId).distinct().take(300)
-            docRef.update(
-                mapOf(
+            updateProfileWithRecovery(
+                uid = uid,
+                fallbackDisplayName = profile.displayName,
+                fields = mapOf(
                     "coins" to nextCoins,
                     "unlockedArtworkIds" to nextUnlocked,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -284,8 +345,7 @@ class PintaNumRepository(
             if (profile.dailyRewardDate == todayKey) {
                 return Result.success(0 to 0)
             }
-            val docRef = db.collection("users").document(uid)
-            docPath = docRef.path
+            docPath = "users/$uid"
 
             val nextStreak = if (profile.dailyRewardDate == yesterdayKey) {
                 (profile.streakDays + 1L).coerceAtMost(10000L)
@@ -297,15 +357,17 @@ class PintaNumRepository(
             val nextCoins = (profile.coins + bonusCoins.toLong()).coerceAtMost(1_000_000L)
             val nextHints = (profile.hints + bonusHints.toLong()).coerceAtMost(999L)
 
-            docRef.update(
-                mapOf(
+            updateProfileWithRecovery(
+                uid = uid,
+                fallbackDisplayName = profile.displayName,
+                fields = mapOf(
                     "coins" to nextCoins,
                     "hints" to nextHints,
                     "dailyRewardDate" to todayKey,
                     "streakDays" to nextStreak,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
             Result.success(bonusCoins to bonusHints)
         } catch (e: CancellationException) {
             throw e
@@ -320,14 +382,15 @@ class PintaNumRepository(
         return try {
             val uid = requireUserId()
             require(profile.hints > 0L) { "Sem dicas disponíveis." }
-            val docRef = db.collection("users").document(uid)
-            docPath = docRef.path
-            docRef.update(
-                mapOf(
+            docPath = "users/$uid"
+            updateProfileWithRecovery(
+                uid = uid,
+                fallbackDisplayName = profile.displayName,
+                fields = mapOf(
                     "hints" to (profile.hints - 1L).coerceAtLeast(0L),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -342,15 +405,16 @@ class PintaNumRepository(
         return try {
             val uid = requireUserId()
             require(profile.coins >= cost) { "Moedas insuficientes." }
-            val docRef = db.collection("users").document(uid)
-            docPath = docRef.path
-            docRef.update(
-                mapOf(
+            docPath = "users/$uid"
+            updateProfileWithRecovery(
+                uid = uid,
+                fallbackDisplayName = profile.displayName,
+                fields = mapOf(
                     "coins" to (profile.coins - cost.toLong()).coerceAtLeast(0L),
                     "hints" to (profile.hints + packSize.toLong()).coerceAtMost(999L),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

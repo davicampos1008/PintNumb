@@ -96,37 +96,114 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [[ -n "$KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_PASSWORD" ]]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > my-upload-key.jks
+            SIGNING_SHA1=$(keytool -list -v -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias upload 2>/dev/null | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':')
             echo "build_type=release" >> "$GITHUB_OUTPUT"
-            echo "Using release signing keystore from GitHub Secrets."
+            echo "signing_sha1=${SIGNING_SHA1}" >> "$GITHUB_OUTPUT"
+            echo "Using release signing keystore from GitHub Secrets (SHA1=${SIGNING_SHA1})."
           elif [[ -f "debug.keystore.base64" ]]; then
-            base64 --decode debug.keystore.base64 > debug.keystore
+            tr -d '[:space:]' < debug.keystore.base64 | base64 --decode > debug.keystore
+            SIGNING_SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':')
             echo "build_type=debug" >> "$GITHUB_OUTPUT"
-            echo "Using consistent repository debug.keystore so updates overwrite in-place."
+            echo "signing_sha1=${SIGNING_SHA1}" >> "$GITHUB_OUTPUT"
+            echo "Using consistent repository debug.keystore (SHA1=${SIGNING_SHA1}) so updates overwrite in-place."
           else
             keytool -genkey -v -keystore debug.keystore -storepass android \
               -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=PintaNum,O=Android,C=BR"
+            SIGNING_SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':')
             echo "build_type=debug" >> "$GITHUB_OUTPUT"
+            echo "signing_sha1=${SIGNING_SHA1}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Restore Firebase google-services.json if provided
+      - name: Restore & validate Firebase google-services.json if provided
         shell: bash
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          SIGNING_SHA1: ${{ steps.signing.outputs.signing_sha1 }}
         run: |
-          if [[ -f "app/google-services.json" ]]; then
-            echo "app/google-services.json já está presente no repositório."
-          elif [[ -n "$GOOGLE_SERVICES_JSON_BASE64" ]]; then
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
-            echo "app/google-services.json restaurado via secret GOOGLE_SERVICES_JSON_BASE64."
-          elif [[ -n "$GOOGLE_SERVICES_JSON" ]]; then
-            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            echo "app/google-services.json restaurado via secret GOOGLE_SERVICES_JSON."
-          else
-            echo "::warning::app/google-services.json não encontrado. O APK será compilado com suporte completo ao Modo Teste local; adicione o secret GOOGLE_SERVICES_JSON no GitHub para habilitar Login Google e nuvem."
-          fi
+          python3 - <<'PY'
+          import base64, json, os, re
+
+          target = "app/google-services.json"
+          raw_b64 = os.environ.get("GOOGLE_SERVICES_JSON_BASE64", "").strip()
+          raw_txt = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
+          signing_sha1 = os.environ.get("SIGNING_SHA1", "").strip().lower()
+
+          source_label = None
+          if os.path.isfile(target):
+              source_label = "repositório (app/google-services.json)"
+          elif raw_b64:
+              decoded = base64.b64decode(re.sub(r"\s+", "", raw_b64)).decode("utf-8-sig")
+              with open(target, "w", encoding="utf-8", newline="\n") as f:
+                  f.write(decoded)
+              source_label = "secret GOOGLE_SERVICES_JSON_BASE64"
+          elif raw_txt:
+              cleaned = raw_txt.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").strip()
+              # Strip accidental markdown ```json fences if pasted from chat
+              cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+              cleaned = re.sub(r"\s*```$", "", cleaned)
+              with open(target, "w", encoding="utf-8", newline="\n") as f:
+                  f.write(cleaned + "\n")
+              source_label = "secret GOOGLE_SERVICES_JSON"
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if not source_label:
+              msg = (
+                  "::warning::app/google-services.json não encontrado. O APK será compilado com Modo Teste local; "
+                  "adicione o secret GOOGLE_SERVICES_JSON no GitHub para habilitar Login Google e nuvem."
+              )
+              print(msg)
+              if summary_path:
+                  with open(summary_path, "a", encoding="utf-8") as s:
+                      s.write("### Firebase & Login Google\n- Status: **DESATIVADO** (secret `GOOGLE_SERVICES_JSON` ausente)\n- Modo Teste local: **ATIVO**\n")
+              raise SystemExit(0)
+
+          try:
+              with open(target, "r", encoding="utf-8-sig") as f:
+                  data = json.load(f)
+          except Exception as exc:
+              print(f"::error::O arquivo google-services.json ({source_label}) contém JSON inválido: {exc}")
+              raise SystemExit(1)
+
+          clients = data.get("client") or []
+          matching = None
+          for c in clients:
+              pkg = ((c.get("client_info") or {}).get("android_client_info") or {}).get("package_name")
+              if pkg == "com.aistudio.pintanum.kqvxzp":
+                  matching = c
+                  break
+
+          if matching is None:
+              print("::error::app/google-services.json não contém o pacote com.aistudio.pintanum.kqvxzp.")
+              raise SystemExit(1)
+
+          oauth = matching.get("oauth_client") or []
+          has_web_client = any(o.get("client_type") == 3 and o.get("client_id") for o in oauth)
+          cert_hashes = {
+              str((o.get("android_info") or {}).get("certificate_hash", "")).lower().replace(":", "")
+              for o in oauth if o.get("client_type") == 1
+          }
+
+          sha_note = "OK"
+          if not has_web_client:
+              print("::warning::oauth_client com client_type=3 (Web Client ID) não encontrado no google-services.json; Login Google pode falhar.")
+              sha_note = "Aviso: Web Client ID (client_type=3) ausente"
+          elif signing_sha1 and signing_sha1 not in cert_hashes:
+              print(f"::warning::SHA-1 do keystore ({signing_sha1}) não está listado no google-services.json ({sorted(cert_hashes)}). Login Google falhará até registrar este SHA-1 no Firebase Console!")
+              sha_note = f"Aviso: SHA-1 `{signing_sha1}` ausente no Firebase"
+
+          print(f"app/google-services.json validado com sucesso via {source_label} (webClient={has_web_client}, sha1Match={signing_sha1 in cert_hashes if signing_sha1 else 'n/a'}).")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as s:
+                  s.write(
+                      "### Firebase & Login Google\n"
+                      f"- Status: **ATIVO** ({source_label})\n"
+                      f"- Web Client OAuth: `{'OK' if has_web_client else 'AUSENTE'}`\n"
+                      f"- Assinatura SHA-1: `{sha_note}`\n"
+                  )
+          PY
 
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew

@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +63,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.artworks.ArtworkCatalog
+import com.example.data.artworks.PbnAssetLoader
 import com.example.data.firebase.ArtworkProgressDoc
 import com.example.data.firebase.UserProfileDoc
 import com.example.model.Artwork
@@ -95,11 +100,27 @@ fun ExploreScreen(
     onOpenArtwork: (Artwork) -> Unit,
     onUnlockArtwork: (Artwork) -> Unit,
     onOpenRewards: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    gridState: LazyGridState = rememberLazyGridState()
 ) {
+    val context = LocalContext.current
     var pendingUnlockArtwork by remember { mutableStateOf<Artwork?>(null) }
+    val unlockedSet = remember(profile.unlockedArtworkIds) {
+        profile.unlockedArtworkIds.toHashSet()
+    }
+
+    // Warm up the first visible batch of thumbnails in background so scrolling feels immediate
+    LaunchedEffect(artworks) {
+        val batch = artworks.take(8)
+        for (art in batch) {
+            if (PbnAssetLoader.getCachedThumbnail(art.drawableResId) == null) {
+                runCatching { PbnAssetLoader.loadThumbnailBitmap(context, art.drawableResId) }
+            }
+        }
+    }
 
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(minSize = 162.dp),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -188,7 +209,7 @@ fun ExploreScreen(
                 key = { it.id },
                 contentType = { "artwork_card" }
             ) { artwork ->
-                val isUnlocked = artwork.unlockCost <= 0 || artwork.id in profile.unlockedArtworkIds
+                val isUnlocked = artwork.unlockCost <= 0 || artwork.id in unlockedSet
                 val filled = optimisticFills[artwork.id] ?: progressMap[artwork.id]?.filledSet ?: emptySet()
                 val isCompleted = progressMap[artwork.id]?.completed == true || filled.size >= artwork.totalRegions
 

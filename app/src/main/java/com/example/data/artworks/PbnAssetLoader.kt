@@ -32,11 +32,11 @@ object PbnAssetLoader {
     // Cache up to 3 Full-HD 1024x1024 ARGB_8888 bitmaps (~12 MB max) for crisp canvas rendering
     private val fullHdBitmapCache = object : LruCache<Int, ImageBitmap>(3) {}
 
-    // Cache up to 64 opaque 512x512 RGB_565 card thumbnails (~32 MB max) for glitch-free catalog scrolling
-    private val thumbBitmapCache = object : LruCache<Int, ImageBitmap>(64) {}
+    // Cache up to 130 opaque 256x256 RGB_565 card thumbnails (~17 MB total) so all 123 artworks stay hot in RAM
+    private val thumbBitmapCache = object : LruCache<Int, ImageBitmap>(130) {}
 
-    // Cache pre-composited 384x384 in-progress thumbnails keyed by "artworkId:filledCount" so gallery scrolling stays 120fps
-    private val inProgressPreviewCache = object : LruCache<String, ImageBitmap>(36) {}
+    // Cache pre-composited 256x256 in-progress thumbnails keyed by "artworkId:filledCount" so gallery scrolling stays 120fps
+    private val inProgressPreviewCache = object : LruCache<String, ImageBitmap>(64) {}
 
     fun getCachedGeometry(artworkId: String): ArtworkGeometry? = synchronized(geometryCache) {
         geometryCache.get(artworkId)
@@ -92,8 +92,8 @@ object PbnAssetLoader {
             getCachedThumbnail(resId)?.let { return@withContext it }
             val opts = BitmapFactory.Options().apply {
                 inScaled = false
-                inSampleSize = 2 // 512x512 crisp gallery thumbnail
-                inPreferredConfig = Bitmap.Config.RGB_565 // Opaque WebP artwork: 50% less RAM & faster upload
+                inSampleSize = 4 // 256x256 ultra-fast gallery thumbnail: 4x faster decode & GPU upload
+                inPreferredConfig = Bitmap.Config.RGB_565
             }
             val bmp = BitmapFactory.decodeResource(context.applicationContext.resources, resId, opts)
                 ?: throw IllegalStateException("Falha ao decodificar miniatura ($resId)")
@@ -119,23 +119,14 @@ object PbnAssetLoader {
             synchronized(inProgressPreviewCache) {
                 inProgressPreviewCache.get(cacheKey)?.let { return@withContext it }
             }
-            val size = 384
+            val size = 256
             val out = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
             val canvas = android.graphics.Canvas(out)
 
-            val satMatrix = android.graphics.ColorMatrix().apply { setSaturation(0.12f) }
-            val brightMatrix = android.graphics.ColorMatrix(
-                floatArrayOf(
-                    0.78f, 0f, 0f, 0f, 52f,
-                    0f, 0.78f, 0f, 0f, 52f,
-                    0f, 0f, 0.78f, 0f, 52f,
-                    0f, 0f, 0f, 1f, 0f
-                )
-            )
-            brightMatrix.preConcat(satMatrix)
-
+            // Pure black-and-white grayscale for unpainted areas
+            val satMatrix = android.graphics.ColorMatrix().apply { setSaturation(0f) }
             val bgPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
-                colorFilter = android.graphics.ColorMatrixColorFilter(brightMatrix)
+                colorFilter = android.graphics.ColorMatrixColorFilter(satMatrix)
             }
             val dstRect = android.graphics.Rect(0, 0, size, size)
             canvas.drawBitmap(thumbAndroid, null, dstRect, bgPaint)
