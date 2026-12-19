@@ -271,6 +271,8 @@ jobs:
       - name: Package APK & update manifest
         id: pkg
         shell: bash
+        env:
+          RELEASE_NOTES: ${{ steps.version.outputs.notes }}
         run: |
           mkdir -p release-dist
           VNAME="${{ steps.version.outputs.version_name }}"
@@ -300,17 +302,23 @@ jobs:
           APK_SIZE=$(stat -c%s "release-dist/${APK_NAME}")
           APK_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${APK_NAME}"
 
-          cat <<JSON > release-dist/version.json
-          {
-            "versionCode": ${VCODE},
-            "versionName": "${VNAME}",
-            "tagName": "${TAG}",
-            "apkName": "${APK_NAME}",
-            "apkUrl": "${APK_URL}",
-            "apkSizeBytes": ${APK_SIZE},
-            "signingSha256": "${SIGNING_SHA256}"
+          PUBLISHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          export VCODE VNAME TAG APK_NAME APK_URL APK_SIZE SIGNING_SHA256 PUBLISHED_AT
+          python3 - <<'PY' > release-dist/version.json
+          import json, os
+          payload = {
+              "versionCode": int(os.environ["VCODE"]),
+              "versionName": os.environ["VNAME"],
+              "tagName": os.environ["TAG"],
+              "apkName": os.environ["APK_NAME"],
+              "apkUrl": os.environ["APK_URL"],
+              "apkSizeBytes": int(os.environ["APK_SIZE"]),
+              "signingSha256": os.environ["SIGNING_SHA256"],
+              "publishedAt": os.environ["PUBLISHED_AT"],
+              "releaseNotes": os.environ["RELEASE_NOTES"],
           }
-          JSON
+          print(json.dumps(payload, ensure_ascii=False, indent=2))
+          PY
 
           if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
             {

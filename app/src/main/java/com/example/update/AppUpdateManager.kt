@@ -27,10 +27,14 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.SSLException
 
 data class AppReleaseInfo(
     val versionCode: Int,
@@ -95,10 +99,16 @@ class AppUpdateManager(context: Context) {
     private val isCheckInFlight = AtomicBoolean(false)
 
     @Volatile
-    private var lastEtag: String? = null
+    private var lastVersionJsonEtag: String? = null
+
+    @Volatile
+    private var lastApiEtag: String? = null
 
     @Volatile
     private var lastFetchedRepo: String? = null
+
+    @Volatile
+    private var apiRateLimitResetEpochSec: Long = 0L
 
     private var dismissedReleaseKey: String? = prefs.getString(KEY_DISMISSED_RELEASE, null)
 
@@ -115,8 +125,10 @@ class AppUpdateManager(context: Context) {
     fun setConfiguredRepo(rawInput: String) {
         val cleaned = normalizeRepoSlug(rawInput)
         prefs.edit().putString(KEY_CUSTOM_REPO, cleaned).apply()
-        lastEtag = null
+        lastVersionJsonEtag = null
+        lastApiEtag = null
         lastFetchedRepo = null
+        apiRateLimitResetEpochSec = 0L
     }
 
     fun currentVersionLabel(): String = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
@@ -256,7 +268,7 @@ class AppUpdateManager(context: Context) {
             if (manual) {
                 Log.w(TAG, "Falha ao verificar atualizações no GitHub ($repo)", e)
                 _state.value = UpdateUiState.Error(
-                    "Não foi possível conectar ao GitHub agora. Verifique sua internet ou o nome do repositório."
+                    mapUpdateErrorMessage(e, repo)
                 )
             }
         } finally {
@@ -637,70 +649,203 @@ class AppUpdateManager(context: Context) {
         data class Success(val release: AppReleaseInfo?) : ReleaseFetchResult
     }
 
+    internal class GitHubFetchException(
+        val httpCode: Int? = null,
+        val userMessage: String,
+        cause: Throwable? = null
+    ) : Exception(userMessage, cause)
+
     private suspend fun fetchLatestGitHubRelease(
         repo: String,
         useEtag: Boolean = false
     ): ReleaseFetchResult = withContext(Dispatchers.IO) {
-        // Query recent releases list so we always pick the single newest/highest APK release even if multiple exist
-        val apiUrl = "https://api.github.com/repos/$repo/releases?per_page=20"
-        val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 4500
-            readTimeout = 4500
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "PintaNum-Android/${BuildConfig.VERSION_NAME}")
-            val cachedTag = if (useEtag && lastFetchedRepo == repo) lastEtag else null
-            if (!cachedTag.isNullOrBlank()) {
-                setRequestProperty("If-None-Match", cachedTag)
-            }
-        }
-        try {
-            val code = conn.responseCode
-            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
-                return@withContext ReleaseFetchResult.NotModified
-            }
-            if (code == 404) {
-                lastFetchedRepo = repo
-                lastEtag = conn.getHeaderField("ETag")
-                return@withContext ReleaseFetchResult.Success(null)
-            }
-            if (code !in 200..299) {
-                throw IllegalStateException("GitHub API HTTP $code")
-            }
+        if (lastFetchedRepo != repo) {
+            lastVersionJsonEtag = null
+            lastApiEtag = null
             lastFetchedRepo = repo
-            lastEtag = conn.getHeaderField("ETag")
-            val bodyText = conn.inputStream.bufferedReader().use { it.readText() }.trim()
-            val newestRelease = if (bodyText.startsWith("[")) {
-                parseGitHubReleasesArray(JSONArray(bodyText))
-            } else {
-                parseGitHubReleaseJson(JSONObject(bodyText))
-            }
-            ReleaseFetchResult.Success(newestRelease)
-        } finally {
-            conn.disconnect()
         }
+
+        var lastError: Throwable? = null
+
+        // Tier 1 (Primary, zero API rate limit): direct CDN download of latest release's version.json
+        try {
+            val jsonUrl = "https://github.com/$repo/releases/latest/download/version.json"
+            val cachedTag = if (useEtag) lastVersionJsonEtag else null
+            val conn = openFollowingRedirects(
+                startUrl = jsonUrl,
+                ifNoneMatch = cachedTag,
+                connectTimeoutMs = 10_000,
+                readTimeoutMs = 12_000
+            )
+            try {
+                val code = conn.responseCode
+                if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                    return@withContext ReleaseFetchResult.NotModified
+                }
+                if (code in 200..299) {
+                    lastVersionJsonEtag = conn.getHeaderField("ETag")
+                    val bodyText = conn.inputStream.bufferedReader().use { it.readText() }.trim()
+                    val parsed = parseVersionJson(JSONObject(bodyText), repo)
+                    if (parsed != null) {
+                        return@withContext ReleaseFetchResult.Success(parsed)
+                    }
+                } else if (code != HttpURLConnection.HTTP_NOT_FOUND) {
+                    lastError = GitHubFetchException(
+                        httpCode = code,
+                        userMessage = "GitHub retornou HTTP $code ao consultar version.json."
+                    )
+                }
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: UnknownHostException) {
+            // Offline or DNS unreachable: no point waiting on 2 more GitHub hosts
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Tier 1 version.json fallback for $repo: ${e.message}")
+            lastError = e
+        }
+
+        // Tier 2 (GitHub REST API): picks the single highest valid APK release even if multiple exist
+        val nowEpochSec = System.currentTimeMillis() / 1000L
+        val apiCooldownActive = useEtag && nowEpochSec < apiRateLimitResetEpochSec
+        if (!apiCooldownActive) {
+            try {
+                val apiUrl = "https://api.github.com/repos/$repo/releases?per_page=20"
+                val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 10_000
+                    readTimeout = 12_000
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                    setRequestProperty("User-Agent", "PintaNum-Android/${BuildConfig.VERSION_NAME}")
+                    val cachedTag = if (useEtag) lastApiEtag else null
+                    if (!cachedTag.isNullOrBlank()) {
+                        setRequestProperty("If-None-Match", cachedTag)
+                    }
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                        return@withContext ReleaseFetchResult.NotModified
+                    }
+                    if (code in 200..299) {
+                        lastApiEtag = conn.getHeaderField("ETag")
+                        val bodyText = conn.inputStream.bufferedReader().use { it.readText() }.trim()
+                        val newestRelease = if (bodyText.startsWith("[")) {
+                            parseGitHubReleasesArray(JSONArray(bodyText))
+                        } else {
+                            parseGitHubReleaseJson(JSONObject(bodyText))
+                        }
+                        return@withContext ReleaseFetchResult.Success(newestRelease)
+                    }
+                    if (code == HttpURLConnection.HTTP_FORBIDDEN || code == 429) {
+                        val resetHeader = conn.getHeaderField("X-RateLimit-Reset")?.toLongOrNull()
+                        apiRateLimitResetEpochSec = resetHeader ?: (nowEpochSec + 300L)
+                        lastError = GitHubFetchException(
+                            httpCode = code,
+                            userMessage = "Limite temporário da API do GitHub atingido nesta rede. Aguarde alguns minutos e tente novamente."
+                        )
+                    } else if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                        lastError = GitHubFetchException(
+                            httpCode = 404,
+                            userMessage = "Repositório '$repo' não encontrado ou privado no GitHub. Confira o nome em usuario/repositorio."
+                        )
+                    } else {
+                        lastError = GitHubFetchException(
+                            httpCode = code,
+                            userMessage = "GitHub respondeu com código HTTP $code. Tente novamente em instantes."
+                        )
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.d(TAG, "Tier 2 GitHub API fallback for $repo: ${e.message}")
+                lastError = e
+            }
+        }
+
+        // Tier 3 (Zero-Rate-Limit Web Redirect Fallback): inspect `releases/latest` Location header
+        try {
+            val latestWebUrl = "https://github.com/$repo/releases/latest"
+            val conn = (URL(latestWebUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                connectTimeout = 10_000
+                readTimeout = 12_000
+                setRequestProperty("User-Agent", "PintaNum-Android/${BuildConfig.VERSION_NAME}")
+            }
+            try {
+                val code = conn.responseCode
+                if (code in 301..308) {
+                    val location = conn.getHeaderField("Location").orEmpty()
+                    val tag = extractTagFromRedirectLocation(location)
+                    if (!tag.isNullOrBlank()) {
+                        return@withContext ReleaseFetchResult.Success(
+                            buildReleaseFromLatestTag(repo, tag)
+                        )
+                    }
+                    // Redirected to /releases (repo exists, no releases published yet)
+                    if (location.endsWith("/releases", ignoreCase = true)) {
+                        return@withContext ReleaseFetchResult.Success(null)
+                    }
+                } else if (code == HttpURLConnection.HTTP_OK) {
+                    return@withContext ReleaseFetchResult.Success(null)
+                } else if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                    throw GitHubFetchException(
+                        httpCode = 404,
+                        userMessage = "Repositório '$repo' não encontrado ou privado no GitHub. Confira o nome em usuario/repositorio."
+                    )
+                }
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GitHubFetchException) {
+            throw e
+        } catch (e: Exception) {
+            if (lastError == null) lastError = e
+        }
+
+        throw (lastError ?: GitHubFetchException(
+            userMessage = "Não foi possível consultar o GitHub agora. Verifique sua internet ou o repositório '$repo'."
+        ))
     }
 
-    private fun openFollowingRedirects(startUrl: String): HttpURLConnection {
+    private fun openFollowingRedirects(
+        startUrl: String,
+        ifNoneMatch: String? = null,
+        connectTimeoutMs: Int = 12_000,
+        readTimeoutMs: Int = 20_000
+    ): HttpURLConnection {
         var currentUrl = startUrl
         repeat(6) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
-                connectTimeout = 12000
-                readTimeout = 20000
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
                 setRequestProperty("User-Agent", "PintaNum-Android/${BuildConfig.VERSION_NAME}")
+                if (!ifNoneMatch.isNullOrBlank()) {
+                    setRequestProperty("If-None-Match", ifNoneMatch)
+                }
             }
             val status = conn.responseCode
             if (status in 301..308) {
                 val location = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (location.isNullOrBlank()) throw IllegalStateException("Redirect sem Location")
-                currentUrl = location
+                currentUrl = URL(URL(currentUrl), location).toString()
             } else {
                 return conn
             }
         }
-        throw IllegalStateException("Muitos redirecionamentos ao baixar APK")
+        throw IllegalStateException("Muitos redirecionamentos ao acessar o GitHub")
     }
 
     companion object {
@@ -744,13 +889,108 @@ class AppUpdateManager(context: Context) {
 
         fun normalizeRepoSlug(raw: String): String {
             var s = raw.trim()
-            s = s.removePrefix("https://github.com/")
+                .substringBefore('?')
+                .substringBefore('#')
+                .trim()
+            s = s.removePrefix("https://www.github.com/")
+                .removePrefix("http://www.github.com/")
+                .removePrefix("https://github.com/")
                 .removePrefix("http://github.com/")
+                .removePrefix("www.github.com/")
                 .removePrefix("github.com/")
                 .removeSuffix(".git")
                 .trim('/')
             val parts = s.split('/').filter { it.isNotBlank() }
-            return if (parts.size >= 2) "${parts[0]}/${parts[1]}" else ""
+            if (parts.size < 2) return ""
+            val owner = parts[0]
+            val repoName = parts[1].removeSuffix(".git")
+            return if (owner.isNotBlank() && repoName.isNotBlank()) "$owner/$repoName" else ""
+        }
+
+        fun parseVersionJson(json: JSONObject, repo: String): AppReleaseInfo? {
+            val tagName = json.optString("tagName", "").trim()
+            val rawVersionName = json.optString("versionName", "").trim()
+            val versionName = rawVersionName.removePrefix("v").removePrefix("V").ifBlank {
+                tagName.removePrefix("v").removePrefix("V")
+            }
+            val effectiveTag = tagName.ifBlank {
+                if (versionName.isNotBlank()) "v$versionName" else return null
+            }
+            val versionCode = json.optInt("versionCode", 0)
+            val apkName = json.optString("apkName", "").trim()
+            val apkUrl = json.optString("apkUrl", "").trim().ifBlank {
+                val fallbackFile = apkName.ifBlank { "PintaNum-v$versionName.apk" }
+                "https://github.com/$repo/releases/download/$effectiveTag/$fallbackFile"
+            }
+            if (apkUrl.isBlank()) return null
+
+            val apkSizeBytes = json.optLong("apkSizeBytes", 0L)
+            val signingSha256 = normalizeSha256(json.optString("signingSha256", ""))
+            val publishedAt = json.optString("publishedAt", "").trim()
+            val notes = json.optString("releaseNotes", "")
+                .trim()
+                .ifBlank { "Nova atualização disponível com melhorias e correções no PintaNum." }
+                .take(420)
+
+            return AppReleaseInfo(
+                versionCode = versionCode,
+                versionName = versionName.ifBlank { effectiveTag },
+                tagName = effectiveTag,
+                releaseNotes = notes,
+                apkDownloadUrl = apkUrl,
+                apkSizeBytes = apkSizeBytes,
+                signingSha256 = signingSha256,
+                publishedAt = publishedAt
+            )
+        }
+
+        fun extractTagFromRedirectLocation(location: String): String? {
+            val marker = "/releases/tag/"
+            val idx = location.indexOf(marker, ignoreCase = true)
+            if (idx < 0) return null
+            return location.substring(idx + marker.length)
+                .substringBefore('?')
+                .substringBefore('#')
+                .trim('/')
+                .takeIf { it.isNotBlank() }
+        }
+
+        fun buildReleaseFromLatestTag(repo: String, tagName: String): AppReleaseInfo {
+            val cleanTag = tagName.trim()
+            val versionName = cleanTag.removePrefix("v").removePrefix("V").ifBlank { cleanTag }
+            val apkFileName = "PintaNum-v$versionName.apk"
+            return AppReleaseInfo(
+                versionCode = 0,
+                versionName = versionName,
+                tagName = cleanTag,
+                releaseNotes = "Nova versão $versionName publicada no GitHub.",
+                apkDownloadUrl = "https://github.com/$repo/releases/download/$cleanTag/$apkFileName",
+                apkSizeBytes = 0L,
+                signingSha256 = "",
+                publishedAt = ""
+            )
+        }
+
+        fun mapUpdateErrorMessage(error: Throwable, repo: String): String {
+            return when (error) {
+                is GitHubFetchException -> error.userMessage
+                is UnknownHostException ->
+                    "Sem acesso ao GitHub (DNS/internet indisponível). Verifique seu Wi-Fi ou 4G e tente novamente."
+                is SocketTimeoutException ->
+                    "O GitHub demorou demais para responder. Verifique sua internet e tente novamente."
+                is ConnectException ->
+                    "Não foi possível estabelecer conexão com o GitHub. Verifique sua rede e tente novamente."
+                is SSLException ->
+                    "Erro de conexão segura (SSL) ao acessar o GitHub. Verifique a data/hora do aparelho."
+                else -> {
+                    val detail = error.message?.takeIf { it.isNotBlank() }
+                    if (detail != null) {
+                        "Não foi possível verificar atualizações em '$repo': $detail"
+                    } else {
+                        "Não foi possível conectar ao GitHub agora. Verifique sua internet ou o repositório '$repo'."
+                    }
+                }
+            }
         }
 
         fun parseGitHubReleasesArray(jsonArray: JSONArray): AppReleaseInfo? {

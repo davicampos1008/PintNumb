@@ -13,6 +13,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialCustomException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialInterruptedException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
@@ -28,7 +29,9 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -56,11 +59,10 @@ fun isFirebaseAvailable(context: Context): Boolean = runCatching {
 }.getOrDefault(false)
 
 /**
- * Checks whether both FirebaseApp and Google OAuth Web Client ID (`default_web_client_id`)
- * generated from `app/google-services.json` are present in this APK build.
+ * Checks whether FirebaseAuth is available in this APK build for Google Sign-In
+ * (native Credential Manager or federated browser Google OAuth fallback).
  */
-fun isGoogleLoginConfigured(context: Context): Boolean =
-    isFirebaseAvailable(context) && resolveDefaultWebClientId(context) != null
+fun isGoogleLoginConfigured(context: Context): Boolean = isFirebaseAvailable(context)
 
 fun createCredentialManagerOrNull(context: Context): CredentialManager? = runCatching {
     CredentialManager.create(context)
@@ -118,6 +120,37 @@ private fun resolveDefaultWebClientId(context: Context): String? {
     return runCatching { context.getString(resId) }
         .getOrNull()
         ?.takeIf { it.isNotBlank() }
+}
+
+/**
+ * Recovers a completed browser Google OAuth sign-in if Android recreated the Activity
+ * while Chrome Custom Tabs was in the foreground.
+ */
+fun checkPendingGoogleWebSignIn(
+    context: Context,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    scope: CoroutineScope
+): Job? {
+    if (!isFirebaseAvailable(context)) return null
+    val pendingTask = runCatching { Firebase.auth.pendingAuthResult }.getOrNull() ?: return null
+    val sha1 = getAppSigningSha1(context)
+    return scope.launch {
+        try {
+            val result = withContext(NonCancellable) { pendingTask.await() }
+            val user = result?.user ?: Firebase.auth.currentUser
+            if (user != null) {
+                withContext(Dispatchers.Main) { onAuthSuccess() }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.w("Auth", "Pending Google web OAuth failed", e)
+            if (!isWebOAuthUserCancellation(e)) {
+                onAuthError(mapAuthFailureMessage(e, sha1))
+            }
+        }
+    }
 }
 
 fun attemptAutoSignIn(
@@ -180,6 +213,69 @@ fun attemptAutoSignIn(
     }
 }
 
+/**
+ * Federated Google Sign-In via Firebase Auth's web OAuth provider (`google.com` in Chrome Custom Tabs).
+ * Works with ANY Google account and saves progress directly to Cloud Firestore, even on CI/GitHub APKs
+ * whose SHA-1 certificate has not yet been registered in Google Play Services / Firebase Console.
+ */
+private suspend fun signInWithGoogleWebProvider(activity: Activity): FirebaseUser? {
+    val provider = OAuthProvider.newBuilder("google.com")
+        .addCustomParameter("prompt", "select_account")
+        .build()
+    return withContext(Dispatchers.Main + NonCancellable) {
+        val authResult = Firebase.auth
+            .startActivityForSignInWithProvider(activity, provider)
+            .await()
+        authResult.user ?: Firebase.auth.currentUser
+    }
+}
+
+fun onGoogleWebSignInClicked(
+    context: Context,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    scope: CoroutineScope,
+    onAuthCancelled: (String?) -> Unit = {},
+    autoSignInJob: Job? = null
+): Job? {
+    autoSignInJob?.cancel()
+
+    if (!isFirebaseAvailable(context)) {
+        onAuthError(
+            "Este APK foi compilado sem o arquivo google-services.json.\n" +
+                "Adicione o secret GOOGLE_SERVICES_JSON no GitHub ou entre no Modo Teste abaixo."
+        )
+        return null
+    }
+    val activity = context.findActivity() ?: run {
+        onAuthError("Não foi possível abrir o navegador de login Google neste contexto.")
+        return null
+    }
+    val sha1 = getAppSigningSha1(activity)
+
+    return scope.launch {
+        try {
+            val signedInUser = signInWithGoogleWebProvider(activity)
+            if (signedInUser != null) {
+                withContext(Dispatchers.Main) {
+                    onAuthSuccess()
+                }
+            } else {
+                onAuthError("O Firebase não confirmou a sessão após o login Google. Tente novamente.")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.w("Auth", "Google Web OAuth sign-in failed", e)
+            if (isWebOAuthUserCancellation(e)) {
+                onAuthCancelled("A tela de login Google no navegador foi fechada antes de concluir. Toque novamente para escolher sua conta.")
+            } else {
+                onAuthError(mapAuthFailureMessage(e, sha1))
+            }
+        }
+    }
+}
+
 fun onGoogleSignInClicked(
     context: Context,
     credentialManager: CredentialManager?,
@@ -202,21 +298,23 @@ fun onGoogleSignInClicked(
         onAuthError("Não foi possível abrir o seletor de conta Google neste contexto.")
         return null
     }
-    val clientId = resolveDefaultWebClientId(context) ?: run {
-        onAuthError(
-            "O identificador OAuth (default_web_client_id) está ausente neste APK.\n" +
-                "Verifique o secret GOOGLE_SERVICES_JSON no GitHub ou entre no Modo Teste."
-        )
-        return null
-    }
-    val manager = credentialManager ?: createCredentialManagerOrNull(activity) ?: run {
-        onAuthError(
-            "O gerenciador de credenciais do Android não está disponível neste aparelho. Use o Modo Teste para jogar normalmente."
-        )
-        return null
-    }
 
     val sha1 = getAppSigningSha1(activity)
+    val clientId = resolveDefaultWebClientId(context)
+    val manager = credentialManager ?: createCredentialManagerOrNull(activity)
+
+    // If native CredentialManager or Web Client ID is unavailable, go straight to Google Web OAuth
+    if (clientId == null || manager == null) {
+        return onGoogleWebSignInClicked(
+            context = activity,
+            onAuthSuccess = onAuthSuccess,
+            onAuthError = onAuthError,
+            scope = scope,
+            onAuthCancelled = onAuthCancelled,
+            autoSignInJob = autoSignInJob
+        )
+    }
+
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val primaryRequest = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
@@ -250,7 +348,7 @@ fun onGoogleSignInClicked(
                 val googleIdCred = GoogleIdTokenCredential.createFrom(cred.data)
                 val token = googleIdCred.idToken
                 if (token.isBlank()) {
-                    onAuthError("O Google não retornou um token de identificação válido. Tente novamente ou entre no Modo Teste.")
+                    onAuthError("O Google não retornou um token de identificação válido. Tente entrar pelo navegador ou use o Modo Teste.")
                     return@launch
                 }
                 val signedInUser = withContext(NonCancellable) {
@@ -267,21 +365,47 @@ fun onGoogleSignInClicked(
                     onAuthError("O Firebase não confirmou a sessão após o login Google. Tente novamente.")
                 }
             } else {
-                onAuthError("Tipo de credencial Google inesperado (${cred.type}). Tente outra conta ou use o Modo Teste.")
-            }
-        } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            val diagnostic = classifyCancellationDiagnostic(e.message, sha1)
-            if (diagnostic.isTechnicalFailure) {
-                onAuthError(diagnostic.userMessage)
-            } else {
-                onAuthCancelled(diagnostic.userMessage)
+                onAuthError("Tipo de credencial Google inesperado (${cred.type}). Tente entrar pelo navegador ou use o Modo Teste.")
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(mapAuthFailureMessage(e, sha1))
+            // If Play Services rejected the APK (e.g. GitHub Actions SHA-1 mismatch / NoCredential / unsupported),
+            // automatically seamlessly fall back to Firebase Google Web OAuth so ANY Google account works!
+            if (shouldAutoFallbackToGoogleWebOAuth(e, sha1)) {
+                Log.w("Auth", "Native CredentialManager rejected sign-in (${e::class.simpleName}: ${e.message}); falling back to Google Web OAuth")
+                try {
+                    val webUser = signInWithGoogleWebProvider(activity)
+                    if (webUser != null) {
+                        withContext(Dispatchers.Main) {
+                            onAuthSuccess()
+                        }
+                        return@launch
+                    } else {
+                        onAuthError("O Firebase não confirmou a sessão após o login Google. Tente novamente.")
+                        return@launch
+                    }
+                } catch (webCancel: CancellationException) {
+                    throw webCancel
+                } catch (webError: Throwable) {
+                    Log.w("Auth", "Google Web OAuth fallback failed", webError)
+                    if (isWebOAuthUserCancellation(webError)) {
+                        onAuthCancelled("O login Google pelo navegador foi fechado antes de concluir. Toque novamente para escolher qualquer conta Google.")
+                    } else {
+                        onAuthError(mapAuthFailureMessage(webError, sha1))
+                    }
+                    return@launch
+                }
+            }
+
+            if (e is GetCredentialCancellationException) {
+                Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+                val diagnostic = classifyCancellationDiagnostic(e.message, sha1)
+                onAuthCancelled(diagnostic.userMessage)
+            } else {
+                Log.e("Auth", "Google Sign-In failed", e)
+                onAuthError(mapAuthFailureMessage(e, sha1))
+            }
         }
     }
 }
@@ -291,6 +415,50 @@ internal data class CancellationDiagnostic(
     val isTechnicalFailure: Boolean,
     val userMessage: String
 )
+
+@VisibleForTesting
+internal fun shouldAutoFallbackToGoogleWebOAuth(error: Throwable, sha1: String? = null): Boolean {
+    if (error is FirebaseNetworkException) return false
+    if (error is GetCredentialInterruptedException) return false
+    if (error is GetCredentialCancellationException) {
+        return classifyCancellationDiagnostic(error.message, sha1).isTechnicalFailure
+    }
+    if (error is NoCredentialException ||
+        error is GetCredentialProviderConfigurationException ||
+        error is GetCredentialUnsupportedException ||
+        error is GetCredentialCustomException ||
+        error is FirebaseAuthInvalidCredentialsException
+    ) {
+        return true
+    }
+    val messageChain = generateSequence(error) { it.cause }
+        .mapNotNull { it.message }
+        .joinToString(" | ")
+    return listOf(
+        "DEVELOPER_ERROR",
+        "Caller not whitelisted",
+        "28444",
+        "10:",
+        "16:",
+        "reauth failed",
+        "Cannot find a matching credential",
+        "SHA-1",
+        "sha1",
+        "invalid_client"
+    ).any { keyword -> messageChain.contains(keyword, ignoreCase = true) }
+}
+
+@VisibleForTesting
+internal fun isWebOAuthUserCancellation(error: Throwable): Boolean {
+    val authCode = (error as? FirebaseAuthException)?.errorCode.orEmpty()
+    if (authCode == "ERROR_WEB_CONTEXT_CANCELED") return true
+    val messageChain = generateSequence(error) { it.cause }
+        .mapNotNull { it.message }
+        .joinToString(" | ")
+    return messageChain.contains("canceled by the user", ignoreCase = true) ||
+        messageChain.contains("cancelled by the user", ignoreCase = true) ||
+        messageChain.contains("web operation was canceled", ignoreCase = true)
+}
 
 @VisibleForTesting
 internal fun classifyCancellationDiagnostic(rawMessage: String?, sha1: String?): CancellationDiagnostic {
@@ -306,15 +474,15 @@ internal fun classifyCancellationDiagnostic(rawMessage: String?, sha1: String?):
     return if (isTechnical) {
         CancellationDiagnostic(
             isTechnicalFailure = true,
-            userMessage = "O Google Play Services recusou ou interrompeu o login após selecionar a conta. " +
-                "Verifique se o SHA-1 deste APK está cadastrado no Firebase Console (Configurações do Projeto > Seus apps Android) ou use o Modo Teste." +
+            userMessage = "O Google Play Services recusou o login nativo neste APK. " +
+                "Toque em \"Entrar com Google pelo navegador\" abaixo para conectar qualquer conta Google e salvar na nuvem." +
                 sha1Line
         )
     } else {
         CancellationDiagnostic(
             isTechnicalFailure = false,
-            userMessage = "A janela de login Google foi fechada antes de concluir a autenticação. " +
-                "Se você selecionou uma conta e ela fechou sozinha sem entrar, cadastre o SHA-1 deste APK no Firebase Console ou entre no Modo Teste." +
+            userMessage = "A janela de login Google foi fechada antes de concluir. " +
+                "Se você escolheu uma conta e a tela fechou sozinha, toque em \"Entrar com Google pelo navegador\" abaixo — funciona com qualquer conta Google e salva tudo na nuvem!" +
                 sha1Line
         )
     }
@@ -336,31 +504,30 @@ internal fun mapAuthFailureMessage(error: Throwable, sha1: String? = null): Stri
         (messageChain.contains("Cannot find a matching credential", ignoreCase = true) &&
             messageChain.contains("developer", ignoreCase = true))
     ) {
-        return "Assinatura SHA-1 deste APK não corresponde à cadastrada no Firebase Console. " +
-            "Adicione o SHA-1 abaixo no Firebase Console (Configurações do Projeto > Android) ou use o Modo Teste." +
+        return "O login nativo do Google Play Services exigiu o SHA-1 deste APK. " +
+            "Use o botão \"Entrar com Google pelo navegador\" abaixo para conectar qualquer conta Google e salvar na nuvem." +
             sha1Line
     }
 
     return when (error) {
         is NoCredentialException ->
-            "Nenhuma conta Google autorizada encontrada para este aplicativo. Verifique se há uma conta Google ativa na Play Store/Configurações, " +
-                "e confira se o SHA-1 deste APK está no Firebase Console.$sha1Line"
+            "Nenhuma conta Google nativa encontrada neste aparelho. Use \"Entrar com Google pelo navegador\" abaixo para conectar qualquer conta Google."
 
         is GetCredentialProviderConfigurationException,
         is GetCredentialUnsupportedException ->
-            "O Login Google (Google Play Services) não está disponível ou precisa ser atualizado neste aparelho. Você pode usar o Modo Teste normalmente."
+            "O Google Play Services não respondeu ao login nativo. Use \"Entrar com Google pelo navegador\" abaixo para entrar normalmente."
 
         is GetCredentialInterruptedException ->
             "A janela de login foi interrompida. Toque em Entrar com o Google novamente."
 
         is GoogleIdTokenParsingException ->
-            "Não foi possível validar os dados da conta Google selecionada. Tente novamente."
+            "Não foi possível validar os dados da conta Google selecionada. Tente entrar pelo navegador abaixo."
 
         is FirebaseNetworkException ->
             "Sem conexão estável com a internet. Verifique seu Wi-Fi ou 4G e tente novamente."
 
         is FirebaseAuthInvalidCredentialsException ->
-            "As credenciais do Google expiraram ou não correspondem ao projeto Firebase. Verifique o google-services.json e o SHA-1 no Firebase Console.$sha1Line"
+            "As credenciais do Google expiraram ou foram recusadas. Tente entrar com Google pelo navegador abaixo."
 
         is FirebaseAuthException -> when (error.errorCode) {
             "ERROR_USER_DISABLED" ->
@@ -375,16 +542,19 @@ internal fun mapAuthFailureMessage(error: Throwable, sha1: String? = null): Stri
             "ERROR_TOO_MANY_REQUESTS" ->
                 "Muitas tentativas seguidas. Aguarde alguns instantes e tente novamente."
 
+            "ERROR_WEB_CONTEXT_ALREADY_PRESENTED" ->
+                "Já existe uma tela de login aberta. Aguarde um instante e tente novamente."
+
             "ERROR_INVALID_CREDENTIAL" ->
-                "Credencial inválida ou assinatura SHA-1 não autorizada no Firebase Console.$sha1Line"
+                "Credencial inválida ou recusada pelo servidor. Tente entrar com Google pelo navegador abaixo."
 
             else ->
-                "Falha no Firebase Auth (${error.errorCode}). Tente novamente ou entre no Modo Teste."
+                "Falha no Firebase Auth (${error.errorCode}). Tente entrar pelo navegador ou use o Modo Teste."
         }
 
         else ->
             (error.localizedMessage?.takeIf { it.isNotBlank() }
-                ?: "Não foi possível entrar com o Google agora. Tente novamente ou use o Modo Teste.") +
+                ?: "Não foi possível entrar com o Google agora. Tente entrar pelo navegador ou use o Modo Teste.") +
                 if (messageChain.contains("16:") || messageChain.contains("sha", ignoreCase = true)) sha1Line else ""
     }
 }

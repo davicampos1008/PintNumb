@@ -191,6 +191,27 @@ class PintaNumCatalogIntegrityTest {
         val picked = AppUpdateManager.selectLatestRelease(listOf(rOld, rNewest, rMiddle))
         assertEquals("v1.0.10", picked?.tagName)
         assertTrue(AppUpdateManager.compareReleases(rNewest, rMiddle) > 0)
+
+        // Extended slug normalization
+        assertEquals("joao/PintaNum", AppUpdateManager.normalizeRepoSlug("https://www.github.com/joao/PintaNum.git?tab=releases#top"))
+
+        // Zero-rate-limit web redirect tag extraction & release derivation
+        val tagFromRedirect = AppUpdateManager.extractTagFromRedirectLocation(
+            "https://github.com/joao/PintaNum/releases/tag/v1.0.30?ref=latest"
+        )
+        assertEquals("v1.0.30", tagFromRedirect)
+        val derived = AppUpdateManager.buildReleaseFromLatestTag("joao/PintaNum", tagFromRedirect!!)
+        assertEquals("1.0.30", derived.versionName)
+        assertEquals(
+            "https://github.com/joao/PintaNum/releases/download/v1.0.30/PintaNum-v1.0.30.apk",
+            derived.apkDownloadUrl
+        )
+
+        // Actionable update error messages
+        val dnsMsg = AppUpdateManager.mapUpdateErrorMessage(java.net.UnknownHostException("github.com"), "joao/PintaNum")
+        assertTrue(dnsMsg.contains("DNS", ignoreCase = true) || dnsMsg.contains("internet", ignoreCase = true))
+        val timeoutMsg = AppUpdateManager.mapUpdateErrorMessage(java.net.SocketTimeoutException("timeout"), "joao/PintaNum")
+        assertTrue(timeoutMsg.contains("demorou", ignoreCase = true))
     }
 
     @Test
@@ -210,12 +231,32 @@ class PintaNumCatalogIntegrityTest {
         )
         assertFalse(genericActivityCancel.isTechnicalFailure)
         assertTrue(genericActivityCancel.userMessage.contains(sampleSha1))
+        assertTrue(genericActivityCancel.userMessage.contains("navegador", ignoreCase = true))
+
+        // Play Services technical rejection & NoCredential automatically fall back to browser Google OAuth
+        assertTrue(
+            com.example.auth.shouldAutoFallbackToGoogleWebOAuth(
+                androidx.credentials.exceptions.GetCredentialCancellationException("[28444] Developer error"),
+                sampleSha1
+            )
+        )
+        assertTrue(
+            com.example.auth.shouldAutoFallbackToGoogleWebOAuth(
+                androidx.credentials.exceptions.NoCredentialException("No credentials available"),
+                sampleSha1
+            )
+        )
+        assertFalse(
+            com.example.auth.shouldAutoFallbackToGoogleWebOAuth(
+                androidx.credentials.exceptions.GetCredentialCancellationException("Activity is cancelled by the user."),
+                sampleSha1
+            )
+        )
 
         val noCredMsg = com.example.auth.mapAuthFailureMessage(
             androidx.credentials.exceptions.NoCredentialException("No credentials available"),
             sha1 = sampleSha1
         )
-        assertTrue(noCredMsg.contains("SHA-1"))
-        assertTrue(noCredMsg.contains(sampleSha1))
+        assertTrue(noCredMsg.contains("navegador", ignoreCase = true))
     }
 }

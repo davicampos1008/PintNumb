@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -69,10 +70,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auth.attemptAutoSignIn
+import com.example.auth.checkPendingGoogleWebSignIn
 import com.example.auth.createCredentialManagerOrNull
 import com.example.auth.getAppSigningSha1
 import com.example.auth.isGoogleLoginConfigured
 import com.example.auth.onGoogleSignInClicked
+import com.example.auth.onGoogleWebSignInClicked
 import com.example.ui.theme.LocalAtelierColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -97,6 +100,25 @@ fun AuthScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isWarningNotice by remember { mutableStateOf(false) }
     var autoSignInJob by remember { mutableStateOf<Job?>(null) }
+
+    // Recover any pending browser Google OAuth sign-in if Activity was recreated
+    LaunchedEffect(googleConfigured) {
+        if (googleConfigured) {
+            checkPendingGoogleWebSignIn(
+                context = context,
+                onAuthSuccess = {
+                    isLoading = false
+                    latestOnAuthSuccess()
+                },
+                onAuthError = { msg ->
+                    isLoading = false
+                    isWarningNotice = false
+                    errorMessage = msg
+                },
+                scope = scope
+            )
+        }
+    }
 
     // Attempt silent authorized sign-in once on launch unless user explicitly signed out
     LaunchedEffect(skipAutoSignIn) {
@@ -139,11 +161,38 @@ fun AuthScreen(
         )
     }
 
+    fun launchGoogleWebSignIn() {
+        errorMessage = null
+        isWarningNotice = false
+        isLoading = true
+        onGoogleWebSignInClicked(
+            context = context,
+            onAuthSuccess = {
+                isLoading = false
+                latestOnAuthSuccess()
+            },
+            onAuthError = { msg ->
+                isLoading = false
+                isWarningNotice = false
+                errorMessage = msg
+            },
+            scope = scope,
+            onAuthCancelled = { diagnosticMsg ->
+                isLoading = false
+                if (!diagnosticMsg.isNullOrBlank()) {
+                    isWarningNotice = true
+                    errorMessage = diagnosticMsg
+                }
+            },
+            autoSignInJob = autoSignInJob
+        )
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
-        BoxWithConstraints(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
@@ -156,110 +205,139 @@ fun AuthScreen(
                 )
                 .padding(innerPadding)
         ) {
-            val isWideTablet = maxWidth >= 780.dp
-
-            // Floating Day/Night mode toggle pill at top-end (min 48.dp touch height)
-            Surface(
-                onClick = onToggleTheme,
-                shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                shadowElevation = 2.dp,
+            // Dedicated non-overlapping top header bar so the Day/Night pill never covers scrolled content
+            Row(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                    .height(48.dp)
-                    .testTag("auth_theme_toggle_button")
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        imageVector = Icons.Rounded.Palette,
                         contentDescription = null,
-                        tint = if (isDarkTheme) extraColors.coinAccent else MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(18.dp)
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (isDarkTheme) "Modo Dia" else "Modo Noite",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
+                }
+
+                Surface(
+                    onClick = onToggleTheme,
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("auth_theme_toggle_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = null,
+                            tint = if (isDarkTheme) extraColors.coinAccent else MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isDarkTheme) "Modo Dia" else "Modo Noite",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
 
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(
-                        start = if (isWideTablet) 36.dp else 24.dp,
-                        end = if (isWideTablet) 36.dp else 24.dp,
-                        top = 72.dp,
-                        bottom = 24.dp
-                    ),
-                contentAlignment = Alignment.Center
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
-                if (isWideTablet) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 980.dp),
-                        horizontalArrangement = Arrangement.spacedBy(32.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            HeroAtelierCard()
-                            FeatureHighlightRow()
-                        }
+                val isWideTablet = maxWidth >= 780.dp
 
-                        Surface(
-                            shape = RoundedCornerShape(28.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            tonalElevation = 2.dp,
-                            modifier = Modifier.weight(1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            horizontal = if (isWideTablet) 36.dp else 24.dp,
+                            vertical = 12.dp
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isWideTablet) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 980.dp),
+                            horizontalArrangement = Arrangement.spacedBy(32.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(
-                                modifier = Modifier.padding(28.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
-                                AuthFormContent(
-                                    googleConfigured = googleConfigured,
-                                    isLoading = isLoading,
-                                    errorMessage = errorMessage,
-                                    isWarningNotice = isWarningNotice,
-                                    appSha1 = appSha1,
-                                    onGoogleClick = ::launchGoogleSignIn,
-                                    onEnterGuestMode = onEnterGuestMode
-                                )
+                                HeroAtelierCard()
+                                FeatureHighlightRow()
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(28.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                tonalElevation = 2.dp,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    AuthFormContent(
+                                        googleConfigured = googleConfigured,
+                                        isLoading = isLoading,
+                                        errorMessage = errorMessage,
+                                        isWarningNotice = isWarningNotice,
+                                        appSha1 = appSha1,
+                                        onGoogleClick = ::launchGoogleSignIn,
+                                        onGoogleWebClick = ::launchGoogleWebSignIn,
+                                        onEnterGuestMode = onEnterGuestMode
+                                    )
+                                }
                             }
                         }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 520.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        HeroAtelierCard()
-                        Spacer(Modifier.height(22.dp))
-                        AuthFormContent(
-                            googleConfigured = googleConfigured,
-                            isLoading = isLoading,
-                            errorMessage = errorMessage,
-                            isWarningNotice = isWarningNotice,
-                            appSha1 = appSha1,
-                            showHighlightsInside = true,
-                            onGoogleClick = ::launchGoogleSignIn,
-                            onEnterGuestMode = onEnterGuestMode
-                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 520.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            HeroAtelierCard()
+                            Spacer(Modifier.height(20.dp))
+                            AuthFormContent(
+                                googleConfigured = googleConfigured,
+                                isLoading = isLoading,
+                                errorMessage = errorMessage,
+                                isWarningNotice = isWarningNotice,
+                                appSha1 = appSha1,
+                                showHighlightsInside = true,
+                                onGoogleClick = ::launchGoogleSignIn,
+                                onGoogleWebClick = ::launchGoogleWebSignIn,
+                                onEnterGuestMode = onEnterGuestMode
+                            )
+                            Spacer(Modifier.height(16.dp))
+                        }
                     }
                 }
             }
@@ -349,6 +427,7 @@ private fun AuthFormContent(
     appSha1: String?,
     showHighlightsInside: Boolean = false,
     onGoogleClick: () -> Unit,
+    onGoogleWebClick: () -> Unit,
     onEnterGuestMode: () -> Unit
 ) {
     val extraColors = LocalAtelierColors.current
@@ -440,7 +519,34 @@ private fun AuthFormContent(
         }
     }
 
-    Spacer(Modifier.height(12.dp))
+    if (googleConfigured) {
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onGoogleWebClick,
+            enabled = !isLoading,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .testTag("google_web_sign_in_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Language,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.auth_sign_in_google_browser),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+
+    Spacer(Modifier.height(10.dp))
 
     OutlinedButton(
         onClick = onEnterGuestMode,
@@ -512,8 +618,36 @@ private fun AuthFormContent(
                     textAlign = TextAlign.Center
                 )
 
+                if (googleConfigured) {
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = onGoogleWebClick,
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("auth_error_web_cta")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Language,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Entrar com Google pelo navegador",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
                 if (showCopySha1 && appSha1 != null) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     TextButton(
                         onClick = {
                             clipboard.setText(AnnotatedString(appSha1))
