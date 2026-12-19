@@ -159,5 +159,37 @@ class PintaNumCatalogIntegrityTest {
         assertFalse(AppUpdateManager.hasCertificateMismatch(setOf(certA), setOf(certANormalized)))
         assertTrue(AppUpdateManager.hasCertificateMismatch(setOf(certA), setOf(certB)))
         assertFalse(AppUpdateManager.hasCertificateMismatch(emptySet(), setOf(certANormalized)))
+
+        // Always select only the newest/highest valid APK release when multiple exist
+        val rOld = com.example.update.AppReleaseInfo(
+            versionCode = 1002,
+            versionName = "1.0.2",
+            tagName = "v1.0.2",
+            releaseNotes = "old",
+            apkDownloadUrl = "https://example.com/102.apk",
+            apkSizeBytes = 1000L,
+            publishedAt = "2026-12-18T10:00:00Z"
+        )
+        val rNewest = com.example.update.AppReleaseInfo(
+            versionCode = 1010,
+            versionName = "1.0.10",
+            tagName = "v1.0.10",
+            releaseNotes = "newest",
+            apkDownloadUrl = "https://example.com/1010.apk",
+            apkSizeBytes = 1000L,
+            publishedAt = "2026-12-19T10:00:00Z"
+        )
+        val rMiddle = com.example.update.AppReleaseInfo(
+            versionCode = 1005,
+            versionName = "1.0.5",
+            tagName = "v1.0.5",
+            releaseNotes = "mid",
+            apkDownloadUrl = "https://example.com/105.apk",
+            apkSizeBytes = 1000L,
+            publishedAt = "2026-12-18T15:00:00Z"
+        )
+        val picked = AppUpdateManager.selectLatestRelease(listOf(rOld, rNewest, rMiddle))
+        assertEquals("v1.0.10", picked?.tagName)
+        assertTrue(AppUpdateManager.compareReleases(rNewest, rMiddle) > 0)
     }
 }

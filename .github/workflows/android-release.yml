@@ -87,6 +87,13 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Restore cached CI signing keystore (fallback if secrets/base64 absent)
+        id: keystore_cache
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: pintanum-ci-debug-keystore-v1
+
       - name: Prepare consistent signing keystore
         id: signing
         shell: bash
@@ -95,6 +102,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          CACHE_HIT: ${{ steps.keystore_cache.outputs.cache-hit }}
         run: |
           if [[ -n "$KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_PASSWORD" ]]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > my-upload-key.jks
@@ -103,13 +111,14 @@ jobs:
               echo "::error::KEYSTORE_BASE64 inválido ou alias 'upload' não encontrado em my-upload-key.jks."
               exit 1
             fi
-            SIGNING_SHA1=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':')
-            SIGNING_SHA256=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA256:" | sed 's/.*SHA256:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':')
+            SIGNING_SHA1=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':' || true)
+            SIGNING_SHA256=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA256:" | sed 's/.*SHA256:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':' || true)
             echo "build_type=release" >> "$GITHUB_OUTPUT"
             echo "signing_sha1=${SIGNING_SHA1}" >> "$GITHUB_OUTPUT"
             echo "signing_sha256=${SIGNING_SHA256}" >> "$GITHUB_OUTPUT"
+            echo "signing_source=secret KEYSTORE_BASE64 (release)" >> "$GITHUB_OUTPUT"
             echo "Using release signing keystore from GitHub Secrets (SHA1=${SIGNING_SHA1})."
-          elif [[ -f "debug.keystore.base64" || -n "$DEBUG_KEYSTORE_BASE64" ]]; then
+          elif [[ -n "$DEBUG_KEYSTORE_BASE64" || -f "debug.keystore.base64" ]]; then
             if [[ -n "$DEBUG_KEYSTORE_BASE64" ]]; then
               printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > debug.keystore
               KEY_SOURCE="secret DEBUG_KEYSTORE_BASE64"
@@ -122,15 +131,31 @@ jobs:
               echo "::error::debug.keystore inválido a partir de ${KEY_SOURCE}."
               exit 1
             fi
-            SIGNING_SHA1=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':')
-            SIGNING_SHA256=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA256:" | sed 's/.*SHA256:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':')
+            SIGNING_SHA1=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':' || true)
+            SIGNING_SHA256=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA256:" | sed 's/.*SHA256:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':' || true)
             echo "build_type=debug" >> "$GITHUB_OUTPUT"
             echo "signing_sha1=${SIGNING_SHA1}" >> "$GITHUB_OUTPUT"
             echo "signing_sha256=${SIGNING_SHA256}" >> "$GITHUB_OUTPUT"
+            echo "signing_source=${KEY_SOURCE}" >> "$GITHUB_OUTPUT"
             echo "Using consistent ${KEY_SOURCE} (SHA1=${SIGNING_SHA1}) so updates overwrite in-place."
           else
-            echo "::error::Nenhuma chave de assinatura consistente encontrada (debug.keystore.base64, DEBUG_KEYSTORE_BASE64 ou KEYSTORE_BASE64). Gerar chave aleatória causaria erro de conflito de pacote na atualização."
-            exit 1
+            if [[ -f "debug.keystore" ]]; then
+              KEY_SOURCE="cache persistente do GitHub Actions"
+              echo "Restored persistent CI debug.keystore from cache (cache-hit=${CACHE_HIT})."
+            else
+              keytool -genkey -v -keystore debug.keystore -storepass android \
+                -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+                -validity 10000 -dname "CN=PintaNum,O=Android,C=BR"
+              KEY_SOURCE="novo keystore salvo no cache do GitHub Actions"
+              echo "::warning::debug.keystore.base64 não foi enviado pelo exportador e nenhum Secret de keystore foi definido; gerando keystore persistente no cache do GitHub Actions. Para assinatura permanente mesmo após 7+ dias sem builds, configure DEBUG_KEYSTORE_BASE64 ou KEYSTORE_BASE64 nos Secrets."
+            fi
+            CERT_INFO=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null || true)
+            SIGNING_SHA1=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':' || true)
+            SIGNING_SHA256=$(printf '%s\n' "$CERT_INFO" | grep -m1 "SHA256:" | sed 's/.*SHA256:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':' || true)
+            echo "build_type=debug" >> "$GITHUB_OUTPUT"
+            echo "signing_sha1=${SIGNING_SHA1}" >> "$GITHUB_OUTPUT"
+            echo "signing_sha256=${SIGNING_SHA256}" >> "$GITHUB_OUTPUT"
+            echo "signing_source=${KEY_SOURCE}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Restore & validate Firebase google-services.json if provided
@@ -261,7 +286,7 @@ jobs:
           if [[ -n "$APKSIGNER_BIN" ]]; then
             APK_CERTS=$("$APKSIGNER_BIN" verify --print-certs "$SRC_APK")
             echo "$APK_CERTS"
-            ACTUAL_SHA256=$(printf '%s\n' "$APK_CERTS" | grep -m1 "SHA-256 digest:" | sed 's/.*SHA-256 digest:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':')
+            ACTUAL_SHA256=$(printf '%s\n' "$APK_CERTS" | grep -m1 "SHA-256 digest:" | sed 's/.*SHA-256 digest:[[:space:]]*//' | tr '[:upper:]' '[:lower:]' | tr -d ':' || true)
             if [[ -n "$ACTUAL_SHA256" ]]; then
               SIGNING_SHA256="$ACTUAL_SHA256"
             fi
@@ -288,6 +313,7 @@ jobs:
               echo "### APK Gerado"
               echo "- Versão: \`${VNAME}\` (versionCode \`${VCODE}\`)"
               echo "- Modo de build: \`${{ steps.signing.outputs.build_type }}\`"
+              echo "- Origem da chave: \`${{ steps.signing.outputs.signing_source }}\`"
               echo "- Assinatura SHA-256: \`${SIGNING_SHA256}\`"
             } >> "$GITHUB_STEP_SUMMARY"
           fi

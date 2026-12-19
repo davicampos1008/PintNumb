@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
@@ -38,7 +39,8 @@ data class AppReleaseInfo(
     val releaseNotes: String,
     val apkDownloadUrl: String,
     val apkSizeBytes: Long,
-    val signingSha256: String = ""
+    val signingSha256: String = "",
+    val publishedAt: String = ""
 )
 
 sealed interface UpdateUiState {
@@ -155,12 +157,11 @@ class AppUpdateManager(context: Context) {
             return
         }
 
-        // Never interrupt an active prompt, download, or ready-to-install state during silent checks
+        // Never interrupt an active download or in-flight check during silent polling;
+        // if an older prompt is open and an even newer release appears, upgrade cleanly below.
         val current = _state.value
         if (!manual && (
-                current is UpdateUiState.Available ||
-                    current is UpdateUiState.Downloading ||
-                    current is UpdateUiState.ReadyToInstall ||
+                current is UpdateUiState.Downloading ||
                     current is UpdateUiState.Checking
                 )
         ) {
@@ -204,6 +205,16 @@ class AppUpdateManager(context: Context) {
 
             val relKey = releaseKeyFor(release)
             if (!manual && dismissedReleaseKey == relKey) {
+                return
+            }
+
+            // If we are already displaying or holding this exact latest release (or an even newer one), keep state intact
+            val existingShownRelease = when (val nowState = _state.value) {
+                is UpdateUiState.Available -> nowState.release
+                is UpdateUiState.ReadyToInstall -> nowState.release
+                else -> null
+            }
+            if (!manual && existingShownRelease != null && compareReleases(release, existingShownRelease) <= 0) {
                 return
             }
 
@@ -283,6 +294,12 @@ class AppUpdateManager(context: Context) {
         activeDownloadJob = scope.launch {
             val updatesDir = File(appContext.cacheDir, UPDATES_DIR).apply { mkdirs() }
             val safeFileName = apkFileName(release.versionCode, release.tagName)
+            // Remove older cached APKs so only the newest release remains
+            updatesDir.listFiles()?.forEach { existing ->
+                if (existing.name != safeFileName) {
+                    existing.delete()
+                }
+            }
             val tempFile = File(updatesDir, "$safeFileName.tmp")
             val finalFile = File(updatesDir, safeFileName)
 
@@ -624,7 +641,8 @@ class AppUpdateManager(context: Context) {
         repo: String,
         useEtag: Boolean = false
     ): ReleaseFetchResult = withContext(Dispatchers.IO) {
-        val apiUrl = "https://api.github.com/repos/$repo/releases/latest"
+        // Query recent releases list so we always pick the single newest/highest APK release even if multiple exist
+        val apiUrl = "https://api.github.com/repos/$repo/releases?per_page=20"
         val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 4500
@@ -651,9 +669,13 @@ class AppUpdateManager(context: Context) {
             }
             lastFetchedRepo = repo
             lastEtag = conn.getHeaderField("ETag")
-            val bodyText = conn.inputStream.bufferedReader().use { it.readText() }
-            val json = JSONObject(bodyText)
-            ReleaseFetchResult.Success(parseGitHubReleaseJson(json))
+            val bodyText = conn.inputStream.bufferedReader().use { it.readText() }.trim()
+            val newestRelease = if (bodyText.startsWith("[")) {
+                parseGitHubReleasesArray(JSONArray(bodyText))
+            } else {
+                parseGitHubReleaseJson(JSONObject(bodyText))
+            }
+            ReleaseFetchResult.Success(newestRelease)
         } finally {
             conn.disconnect()
         }
@@ -731,6 +753,31 @@ class AppUpdateManager(context: Context) {
             return if (parts.size >= 2) "${parts[0]}/${parts[1]}" else ""
         }
 
+        fun parseGitHubReleasesArray(jsonArray: JSONArray): AppReleaseInfo? {
+            val stableCandidates = mutableListOf<AppReleaseInfo>()
+            for (i in 0 until jsonArray.length()) {
+                val obj = jsonArray.optJSONObject(i) ?: continue
+                if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) continue
+                parseGitHubReleaseJson(obj)?.let { stableCandidates.add(it) }
+            }
+            return selectLatestRelease(stableCandidates)
+        }
+
+        fun selectLatestRelease(releases: List<AppReleaseInfo>): AppReleaseInfo? =
+            releases.maxWithOrNull(::compareReleases)
+
+        fun compareReleases(a: AppReleaseInfo, b: AppReleaseInfo): Int {
+            if (a.versionCode > 0 && b.versionCode > 0 && a.versionCode != b.versionCode) {
+                return a.versionCode.compareTo(b.versionCode)
+            }
+            val semVerCmp = compareSemVer(a.versionName, b.versionName)
+            if (semVerCmp != 0) return semVerCmp
+            if (a.versionCode != b.versionCode) {
+                return a.versionCode.compareTo(b.versionCode)
+            }
+            return a.publishedAt.compareTo(b.publishedAt)
+        }
+
         fun parseGitHubReleaseJson(json: JSONObject): AppReleaseInfo? {
             if (json.optBoolean("draft", false)) return null
             val tagName = json.optString("tag_name", "").trim()
@@ -738,6 +785,9 @@ class AppUpdateManager(context: Context) {
                 json.optString("name", "Nova versão").trim()
             }
             val rawBody = json.optString("body", "")
+            val publishedAt = json.optString("published_at", "")
+                .ifBlank { json.optString("created_at", "") }
+                .trim()
 
             // Find APK asset in release assets
             val assets = json.optJSONArray("assets") ?: return null
@@ -776,7 +826,8 @@ class AppUpdateManager(context: Context) {
                 releaseNotes = cleanNotes,
                 apkDownloadUrl = apkUrl,
                 apkSizeBytes = apkSize,
-                signingSha256 = parsedSha256
+                signingSha256 = parsedSha256,
+                publishedAt = publishedAt
             )
         }
 
