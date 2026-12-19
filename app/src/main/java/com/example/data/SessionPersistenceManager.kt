@@ -30,6 +30,19 @@ class SessionPersistenceManager(context: Context) {
         prefs.edit().putBoolean(KEY_GUEST_MODE, enabled).apply()
     }
 
+    /** Returns null if user hasn't picked a manual theme yet, or explicit true/false for Dark/Light mode. */
+    fun getDarkThemePreference(): Boolean? {
+        return if (prefs.contains(KEY_DARK_THEME_ENABLED)) {
+            prefs.getBoolean(KEY_DARK_THEME_ENABLED, false)
+        } else {
+            null
+        }
+    }
+
+    fun setDarkThemePreference(isDark: Boolean) {
+        prefs.edit().putBoolean(KEY_DARK_THEME_ENABLED, isDark).apply()
+    }
+
     fun getLastActiveArtworkId(userId: String): String? =
         prefs.getString(userKey(userId, "last_artwork_id"), null)?.takeIf { it.isNotBlank() }
 
@@ -138,5 +151,6 @@ class SessionPersistenceManager(context: Context) {
     companion object {
         private const val PREFS_NAME = "pintanum_session_persistence"
         private const val KEY_GUEST_MODE = "guest_mode_active"
+        private const val KEY_DARK_THEME_ENABLED = "dark_theme_enabled"
     }
 }

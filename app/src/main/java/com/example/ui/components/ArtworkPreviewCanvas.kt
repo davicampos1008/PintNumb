@@ -137,7 +137,7 @@ fun ArtworkPreviewCanvas(
     Box(
         modifier = modifier
             .aspectRatio(1f)
-            .background(Color(0xFFF3F0EC))
+            .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
         val bmp = thumbBitmap
         when {

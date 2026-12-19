@@ -32,12 +32,14 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,7 +49,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -57,6 +65,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TipsAndUpdates
@@ -67,6 +77,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -76,6 +87,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -130,6 +142,7 @@ import com.example.model.RegionGeometry
 import com.example.model.Vec2
 import com.example.ui.theme.CoralRose
 import com.example.ui.theme.EmeraldMint
+import com.example.ui.theme.LocalAtelierColors
 import com.example.ui.theme.MarigoldGold
 import com.example.ui.theme.RoyalAmethyst
 import com.example.viewmodel.RewardBannerEvent
@@ -183,7 +196,9 @@ fun ColoringScreen(
     onNavigateBack: () -> Unit,
     initialResumeState: CanvasResumeState = CanvasResumeState(),
     onSaveResumeState: (CanvasResumeState) -> Unit = {},
-    hasExternalTopBanner: Boolean = false
+    hasExternalTopBanner: Boolean = false,
+    isDarkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {}
 ) {
     BackHandler { onNavigateBack() }
 
@@ -191,6 +206,7 @@ fun ColoringScreen(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val extraColors = LocalAtelierColors.current
 
     // Load smooth vector paint map + Full-HD 1024x1024 illustration asynchronously with safe recovery
     var geometry by remember(artwork.id) {
@@ -264,6 +280,7 @@ fun ColoringScreen(
     val isArtworkComplete = safeFilledRegions.size >= totalRegions && totalRegions > 0
     val completionFraction = (safeFilledRegions.size.toFloat() / totalRegions.coerceAtLeast(1)).coerceIn(0f, 1f)
     val paletteListState = rememberLazyListState()
+    val paletteGridState = rememberLazyGridState()
 
     // Hint pulse animates ONLY while a hint is actively spotlighted (0 ticks during normal painting!)
     val hintPulseAnim = remember { Animatable(0.75f) }
@@ -408,7 +425,8 @@ fun ColoringScreen(
                 selectedColorNumber = nextSwatch.number
                 val targetIndex = visiblePalette.indexOfFirst { it.number == nextSwatch.number }
                 if (targetIndex in visiblePalette.indices) {
-                    paletteListState.animateScrollToItem(targetIndex)
+                    runCatching { paletteListState.animateScrollToItem(targetIndex) }
+                    runCatching { paletteGridState.animateScrollToItem(targetIndex) }
                 }
             }
         }
@@ -474,7 +492,8 @@ fun ColoringScreen(
         selectedColorNumber = resolvedColor
         val targetIdx = visiblePalette.indexOfFirst { it.number == resolvedColor }
         if (targetIdx in visiblePalette.indices) {
-            paletteListState.scrollToItem(targetIdx)
+            runCatching { paletteListState.scrollToItem(targetIdx) }
+            runCatching { paletteGridState.scrollToItem(targetIdx) }
         }
     }
 
@@ -698,165 +717,188 @@ fun ColoringScreen(
     val latestIsComplete by rememberUpdatedState(isArtworkComplete)
     val latestOnPaintRegion by rememberUpdatedState(onPaintRegion)
 
-    Scaffold(
-        contentWindowInsets = scaffoldInsets,
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 2.dp
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = onNavigateBack,
-                            modifier = Modifier.testTag("canvas_back_button")
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isLandscapeTablet = maxWidth >= 840.dp && maxWidth > maxHeight
+        val isWidePortrait = maxWidth >= 600.dp && !isLandscapeTablet
+
+        Scaffold(
+            contentWindowInsets = scaffoldInsets,
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Voltar à galeria"
-                            )
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = artwork.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${(completionFraction * 100).toInt()}% • ${safeFilledRegions.size}/$totalRegions áreas • Full HD",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        if (scale > 1.05f) {
                             IconButton(
-                                onClick = {
-                                    scale = 1f
-                                    panOffset = Offset.Zero
-                                },
-                                modifier = Modifier.testTag("canvas_reset_zoom_button")
+                                onClick = onNavigateBack,
+                                modifier = Modifier.testTag("canvas_back_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.CenterFocusStrong,
-                                    contentDescription = "Centralizar tela"
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Voltar à galeria"
                                 )
                             }
-                        }
 
-                        if (isArtworkComplete) {
-                            IconButton(
-                                onClick = { isTimelapsePlaying = true },
-                                modifier = Modifier.testTag("canvas_timelapse_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "Assistir timelapse",
-                                    tint = RoyalAmethyst
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = artwork.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${(completionFraction * 100).toInt()}% • ${safeFilledRegions.size}/$totalRegions áreas • Full HD",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            IconButton(
-                                onClick = { showResetDialog = true },
-                                modifier = Modifier.testTag("canvas_repaint_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Pintar de novo"
-                                )
-                            }
-                        } else if (loadedGeometry != null) {
-                            IconButton(
-                                onClick = {
-                                    onConsumeHint {
-                                        val targetRegion =
-                                            regionsByColor[selectedColorNumber]?.firstOrNull { it.id !in safeFilledRegions }
-                                                ?: loadedGeometry.regions.firstOrNull { it.id !in safeFilledRegions }
-                                        if (targetRegion != null) {
-                                            selectedColorNumber = targetRegion.colorNumber
-                                            hintedRegionId = targetRegion.id
-                                            focusOnRegion(targetRegion)
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.testTag("canvas_hint_button")
-                            ) {
-                                BadgedBox(
-                                    badge = {
-                                        Badge(
-                                            containerColor = MarigoldGold,
-                                            contentColor = Color(0xFF251D2C)
-                                        ) {
-                                            Text(
-                                                text = hintsAvailable.toString(),
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
-                                        }
-                                    }
+
+                            if (scale > 1.05f) {
+                                IconButton(
+                                    onClick = {
+                                        scale = 1f
+                                        panOffset = Offset.Zero
+                                    },
+                                    modifier = Modifier.testTag("canvas_reset_zoom_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.TipsAndUpdates,
-                                        contentDescription = "Usar dica para encontrar área",
-                                        tint = MarigoldGold
+                                        imageVector = Icons.Rounded.CenterFocusStrong,
+                                        contentDescription = "Centralizar tela"
                                     )
                                 }
                             }
+
+                            IconButton(
+                                onClick = onToggleTheme,
+                                modifier = Modifier.testTag("canvas_theme_toggle_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = if (isDarkTheme) "Alternar para tema claro" else "Alternar para tema escuro",
+                                    tint = if (isDarkTheme) extraColors.coinAccent else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            if (isArtworkComplete) {
+                                IconButton(
+                                    onClick = { isTimelapsePlaying = true },
+                                    modifier = Modifier.testTag("canvas_timelapse_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "Assistir timelapse",
+                                        tint = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showResetDialog = true },
+                                    modifier = Modifier.testTag("canvas_repaint_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "Pintar de novo"
+                                    )
+                                }
+                            } else if (loadedGeometry != null) {
+                                IconButton(
+                                    onClick = {
+                                        onConsumeHint {
+                                            val targetRegion =
+                                                regionsByColor[selectedColorNumber]?.firstOrNull { it.id !in safeFilledRegions }
+                                                    ?: loadedGeometry.regions.firstOrNull { it.id !in safeFilledRegions }
+                                            if (targetRegion != null) {
+                                                selectedColorNumber = targetRegion.colorNumber
+                                                hintedRegionId = targetRegion.id
+                                                focusOnRegion(targetRegion)
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("canvas_hint_button")
+                                ) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge(
+                                                containerColor = MarigoldGold,
+                                                contentColor = Color(0xFF251D2C)
+                                            ) {
+                                                Text(
+                                                    text = hintsAvailable.toString(),
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.TipsAndUpdates,
+                                            contentDescription = "Usar dica para encontrar área",
+                                            tint = extraColors.coinAccent
+                                        )
+                                    }
+                                }
+                            }
                         }
+                        LinearProgressIndicator(
+                            progress = { completionFraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp),
+                            color = if (isArtworkComplete) extraColors.successAccent else MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
                     }
-                    LinearProgressIndicator(
-                        progress = { completionFraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp),
-                        color = if (isArtworkComplete) EmeraldMint else CoralRose,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
+                }
+            },
+            bottomBar = {
+                if (!isLandscapeTablet && loadedGeometry != null) {
+                    if (!isArtworkComplete) {
+                        ColorPaletteDock(
+                            allPalette = loadedGeometry.palette,
+                            visiblePalette = visiblePalette,
+                            colorProgressMap = colorProgressMap,
+                            remainingColorsCount = remainingColorsCount,
+                            selectedColorNumber = selectedColorNumber,
+                            hideCompletedColors = hideCompletedColors,
+                            onToggleHideCompleted = { hideCompletedColors = !hideCompletedColors },
+                            listState = paletteListState,
+                            constrainWidth = isWidePortrait,
+                            onSelectColor = { num ->
+                                selectedColorNumber = num
+                                hintedRegionId = null
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        )
+                    } else {
+                        CompletedActionBar(
+                            isTimelapsePlaying = isTimelapsePlaying,
+                            constrainWidth = isWidePortrait,
+                            onPlayTimelapse = { isTimelapsePlaying = true },
+                            onRepaint = { showResetDialog = true },
+                            onBackToGallery = onNavigateBack
+                        )
+                    }
                 }
             }
-        },
-        bottomBar = {
-            if (loadedGeometry != null) {
-                if (!isArtworkComplete) {
-                    ColorPaletteDock(
-                        allPalette = loadedGeometry.palette,
-                        visiblePalette = visiblePalette,
-                        colorProgressMap = colorProgressMap,
-                        remainingColorsCount = remainingColorsCount,
-                        selectedColorNumber = selectedColorNumber,
-                        hideCompletedColors = hideCompletedColors,
-                        onToggleHideCompleted = { hideCompletedColors = !hideCompletedColors },
-                        listState = paletteListState,
-                        onSelectColor = { num ->
-                            selectedColorNumber = num
-                            hintedRegionId = null
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                    )
-                } else {
-                    CompletedActionBar(
-                        isTimelapsePlaying = isTimelapsePlaying,
-                        onPlayTimelapse = { isTimelapsePlaying = true },
-                        onRepaint = { showResetDialog = true },
-                        onBackToGallery = onNavigateBack
-                    )
-                }
-            }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .onSizeChanged { canvasSize = it }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(extraColors.canvasStageBg)
+                        .onSizeChanged { canvasSize = it }
                 .pointerInput(artwork.id) {
                     awaitEachGesture {
                         val firstDown = awaitFirstDown(requireUnconsumed = false)
@@ -970,7 +1012,10 @@ fun ColoringScreen(
                     Spacer(Modifier.height(14.dp))
                     Button(
                         onClick = { reloadTrigger++ },
-                        colors = ButtonDefaults.buttonColors(containerColor = CoralRose)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
                     ) {
                         Text("Tentar novamente")
                     }
@@ -980,7 +1025,7 @@ fun ColoringScreen(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    CircularProgressIndicator(color = CoralRose)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = "Preparando tela Full HD...",
@@ -1159,7 +1204,7 @@ fun ColoringScreen(
             }
 
             // Floating gentle guidance pill
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = guidanceText != null,
                 enter = fadeIn() + slideInVertically { -it },
                 exit = fadeOut(),
@@ -1201,7 +1246,7 @@ fun ColoringScreen(
             }
 
             // Celebration overlay when artwork finishes
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = completionEvent != null,
                 enter = fadeIn() + scaleIn(initialScale = 0.9f),
                 exit = fadeOut(),
@@ -1216,6 +1261,36 @@ fun ColoringScreen(
                         },
                         onContinue = onDismissCompletionEvent
                     )
+                }
+            }
+        }
+
+                if (isLandscapeTablet && loadedGeometry != null) {
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (!isArtworkComplete) {
+                        TabletPaletteSidePanel(
+                            allPalette = loadedGeometry.palette,
+                            visiblePalette = visiblePalette,
+                            colorProgressMap = colorProgressMap,
+                            remainingColorsCount = remainingColorsCount,
+                            selectedColorNumber = selectedColorNumber,
+                            hideCompletedColors = hideCompletedColors,
+                            onToggleHideCompleted = { hideCompletedColors = !hideCompletedColors },
+                            gridState = paletteGridState,
+                            onSelectColor = { num ->
+                                selectedColorNumber = num
+                                hintedRegionId = null
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        )
+                    } else {
+                        CompletedActionSidePanel(
+                            isTimelapsePlaying = isTimelapsePlaying,
+                            onPlayTimelapse = { isTimelapsePlaying = true },
+                            onRepaint = { showResetDialog = true },
+                            onBackToGallery = onNavigateBack
+                        )
+                    }
                 }
             }
         }
@@ -1257,6 +1332,7 @@ private fun ColorPaletteDock(
     hideCompletedColors: Boolean,
     onToggleHideCompleted: () -> Unit,
     listState: androidx.compose.foundation.lazy.LazyListState,
+    constrainWidth: Boolean,
     onSelectColor: (Int) -> Unit
 ) {
     val activeSwatch = allPalette.firstOrNull { it.number == selectedColorNumber }
@@ -1267,71 +1343,182 @@ private fun ColorPaletteDock(
         shadowElevation = 8.dp,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(top = 6.dp, bottom = 12.dp)
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
         ) {
+            Column(
+                modifier = Modifier
+                    .then(if (constrainWidth) Modifier.widthIn(max = 760.dp) else Modifier)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(top = 6.dp, bottom = 12.dp)
+            ) {
+                if (activeSwatch != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(13.dp)
+                                    .clip(CircleShape)
+                                    .background(activeSwatch.color)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Cor #${activeSwatch.number} • ${activeSwatch.name}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Áreas: $activeDone/$activeTotal • Faltam $remainingColorsCount/${allPalette.size} cores",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        TextButton(
+                            onClick = onToggleHideCompleted,
+                            modifier = Modifier.testTag("palette_toggle_completed_button")
+                        ) {
+                            Text(
+                                text = if (hideCompletedColors) "Ver todas" else "Só faltando",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+
+                LazyRow(
+                    state = listState,
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(
+                        items = visiblePalette,
+                        key = { it.number },
+                        contentType = { "palette_swatch" }
+                    ) { swatch ->
+                        val (doneCount, totalCount) = colorProgressMap[swatch.number] ?: (0 to 0)
+                        val progress = if (totalCount == 0) 1f else doneCount.toFloat() / totalCount
+                        val isComplete = totalCount > 0 && doneCount >= totalCount
+                        val isSelected = swatch.number == selectedColorNumber
+
+                        ColorSwatchItem(
+                            swatch = swatch,
+                            progress = progress,
+                            isComplete = isComplete,
+                            isSelected = isSelected,
+                            onClick = { onSelectColor(swatch.number) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletPaletteSidePanel(
+    allPalette: List<PaletteColor>,
+    visiblePalette: List<PaletteColor>,
+    colorProgressMap: Map<Int, Pair<Int, Int>>,
+    remainingColorsCount: Int,
+    selectedColorNumber: Int,
+    hideCompletedColors: Boolean,
+    onToggleHideCompleted: () -> Unit,
+    gridState: LazyGridState,
+    onSelectColor: (Int) -> Unit
+) {
+    val activeSwatch = allPalette.firstOrNull { it.number == selectedColorNumber }
+    val (activeDone, activeTotal) = colorProgressMap[selectedColorNumber] ?: (0 to 0)
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .width(276.dp)
+            .fillMaxHeight()
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
             if (activeSwatch != null) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 18.dp, end = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(13.dp)
+                                .size(16.dp)
                                 .clip(CircleShape)
                                 .background(activeSwatch.color)
                                 .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                         )
                         Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = "Cor #${activeSwatch.number} • ${activeSwatch.name}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "Áreas: $activeDone/$activeTotal • Faltam $remainingColorsCount/${allPalette.size} cores",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = "Cor #${activeSwatch.number}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
-
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = activeSwatch.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Áreas: $activeDone/$activeTotal • Restam $remainingColorsCount/${allPalette.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
                     TextButton(
                         onClick = onToggleHideCompleted,
-                        modifier = Modifier.testTag("palette_toggle_completed_button")
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("palette_toggle_completed_button")
                     ) {
                         Text(
-                            text = if (hideCompletedColors) "Ver todas" else "Só faltando",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = RoyalAmethyst
+                            text = if (hideCompletedColors) "Ver todas as cores" else "Mostrar só pendentes",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.secondary
                         )
                     }
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
 
-            Spacer(Modifier.height(4.dp))
-
-            LazyRow(
-                state = listState,
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(3),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize()
             ) {
-                items(
+                gridItems(
                     items = visiblePalette,
                     key = { it.number },
                     contentType = { "palette_swatch" }
@@ -1341,13 +1528,15 @@ private fun ColorPaletteDock(
                     val isComplete = totalCount > 0 && doneCount >= totalCount
                     val isSelected = swatch.number == selectedColorNumber
 
-                    ColorSwatchItem(
-                        swatch = swatch,
-                        progress = progress,
-                        isComplete = isComplete,
-                        isSelected = isSelected,
-                        onClick = { onSelectColor(swatch.number) }
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        ColorSwatchItem(
+                            swatch = swatch,
+                            progress = progress,
+                            isComplete = isComplete,
+                            isSelected = isSelected,
+                            onClick = { onSelectColor(swatch.number) }
+                        )
+                    }
                 }
             }
         }
@@ -1362,8 +1551,9 @@ private fun ColorSwatchItem(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
+    val extraColors = LocalAtelierColors.current
     val contentColor = if (swatch.color.luminance() > 0.55f) Color(0xFF251D2C) else Color.White
-    val ringColor = if (isComplete) EmeraldMint else CoralRose
+    val ringColor = if (isComplete) extraColors.successAccent else MaterialTheme.colorScheme.primary
     val numberFontSize = when {
         swatch.number >= 100 -> 13.sp
         swatch.number >= 10 -> 15.5.sp
@@ -1383,7 +1573,7 @@ private fun ColorSwatchItem(
             val inset = strokePx / 2f + 1.dp.toPx()
             val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
             drawArc(
-                color = if (isSelected) ringColor.copy(alpha = 0.25f) else Color.Gray.copy(alpha = 0.16f),
+                color = if (isSelected) ringColor.copy(alpha = 0.30f) else Color.Gray.copy(alpha = 0.24f),
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -1411,7 +1601,11 @@ private fun ColorSwatchItem(
                 .background(swatch.color.copy(alpha = if (isComplete) 0.55f else 1f))
                 .border(
                     width = if (isSelected) 2.5.dp else 1.dp,
-                    color = if (isSelected) Color.White else Color.Black.copy(alpha = 0.12f),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.surface
+                    } else {
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                    },
                     shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
@@ -1441,6 +1635,7 @@ private fun ColorSwatchItem(
 @Composable
 private fun CompletedActionBar(
     isTimelapsePlaying: Boolean,
+    constrainWidth: Boolean,
     onPlayTimelapse: () -> Unit,
     onRepaint: () -> Unit,
     onBackToGallery: () -> Unit
@@ -1450,43 +1645,127 @@ private fun CompletedActionBar(
         shadowElevation = 8.dp,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
         ) {
+            Row(
+                modifier = Modifier
+                    .then(if (constrainWidth) Modifier.widthIn(max = 680.dp) else Modifier)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilledTonalButton(
+                    onClick = onPlayTimelapse,
+                    enabled = !isTimelapsePlaying,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("completed_timelapse_button")
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Timelapse")
+                }
+                OutlinedButton(
+                    onClick = onRepaint,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("completed_repaint_button")
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Refazer")
+                }
+                Button(
+                    onClick = onBackToGallery,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("completed_gallery_button")
+                ) {
+                    Text("Galeria")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompletedActionSidePanel(
+    isTimelapsePlaying: Boolean,
+    onPlayTimelapse: () -> Unit,
+    onRepaint: () -> Unit,
+    onBackToGallery: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .width(260.dp)
+            .fillMaxHeight()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Obra Concluída!",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Assista ao timelapse ou volte para a galeria.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(20.dp))
             FilledTonalButton(
                 onClick = onPlayTimelapse,
                 enabled = !isTimelapsePlaying,
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
                     .height(48.dp)
                     .testTag("completed_timelapse_button")
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Timelapse")
+                Text("Assistir Timelapse")
             }
+            Spacer(Modifier.height(10.dp))
             OutlinedButton(
                 onClick = onRepaint,
                 modifier = Modifier
+                    .fillMaxWidth()
                     .height(48.dp)
                     .testTag("completed_repaint_button")
             ) {
                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Refazer")
+                Spacer(Modifier.width(6.dp))
+                Text("Refazer pintura")
             }
+            Spacer(Modifier.height(10.dp))
             Button(
                 onClick = onBackToGallery,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier
+                    .fillMaxWidth()
                     .height(48.dp)
                     .testTag("completed_gallery_button")
             ) {
-                Text("Galeria")
+                Text("Voltar à Galeria")
             }
         }
     }
@@ -1498,6 +1777,7 @@ private fun CompletionCelebrationOverlay(
     onWatchTimelapse: () -> Unit,
     onContinue: () -> Unit
 ) {
+    val extraColors = LocalAtelierColors.current
     val confettiAnim = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         confettiAnim.animateTo(1f, animationSpec = tween(1400, easing = FastOutSlowInEasing))
@@ -1506,7 +1786,7 @@ private fun CompletionCelebrationOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.42f))
+            .background(Color.Black.copy(alpha = 0.45f))
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1531,8 +1811,11 @@ private fun CompletionCelebrationOverlay(
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             shadowElevation = 12.dp,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier.padding(24.dp),
@@ -1540,14 +1823,14 @@ private fun CompletionCelebrationOverlay(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MarigoldGold.copy(alpha = 0.2f),
+                    color = extraColors.coinChipBg,
                     modifier = Modifier.size(64.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = null,
-                            tint = MarigoldGold,
+                            tint = extraColors.coinAccent,
                             modifier = Modifier.size(34.dp)
                         )
                     }
@@ -1555,7 +1838,8 @@ private fun CompletionCelebrationOverlay(
                 Spacer(Modifier.height(14.dp))
                 Text(
                     text = event.title,
-                    style = MaterialTheme.typography.headlineSmall
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -1570,12 +1854,12 @@ private fun CompletionCelebrationOverlay(
                         if (event.coinsEarned > 0) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = MarigoldGold.copy(alpha = 0.18f)
+                                color = extraColors.coinChipBg
                             ) {
                                 Text(
                                     text = "+${event.coinsEarned} moedas",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = Color(0xFF8A5A00),
+                                    color = extraColors.coinChipText,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                                 )
                             }
@@ -1583,12 +1867,12 @@ private fun CompletionCelebrationOverlay(
                         if (event.hintsEarned > 0) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = RoyalAmethyst.copy(alpha = 0.14f)
+                                color = MaterialTheme.colorScheme.secondaryContainer
                             ) {
                                 Text(
                                     text = "+${event.hintsEarned} dicas",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = RoyalAmethyst,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                                 )
                             }
@@ -1599,7 +1883,10 @@ private fun CompletionCelebrationOverlay(
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = onWatchTimelapse,
-                    colors = ButtonDefaults.buttonColors(containerColor = CoralRose),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)

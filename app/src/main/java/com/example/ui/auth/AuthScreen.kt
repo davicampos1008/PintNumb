@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,8 +25,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
@@ -44,32 +49,39 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.createCredentialManagerOrNull
+import com.example.auth.getAppSigningSha1
 import com.example.auth.isGoogleLoginConfigured
 import com.example.auth.onGoogleSignInClicked
-import com.example.ui.theme.CoralRose
-import com.example.ui.theme.MarigoldGold
-import com.example.ui.theme.RoyalAmethyst
+import com.example.ui.theme.LocalAtelierColors
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 @Composable
 fun AuthScreen(
     skipAutoSignIn: Boolean = false,
+    isDarkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {},
     onAuthSuccess: () -> Unit,
     onEnterGuestMode: () -> Unit
 ) {
@@ -77,28 +89,61 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { createCredentialManagerOrNull(context) }
     val googleConfigured = remember(context) { isGoogleLoginConfigured(context) }
+    val appSha1 = remember(context) { getAppSigningSha1(context) }
+    val extraColors = LocalAtelierColors.current
+    val latestOnAuthSuccess by rememberUpdatedState(onAuthSuccess)
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isWarningNotice by remember { mutableStateOf(false) }
+    var autoSignInJob by remember { mutableStateOf<Job?>(null) }
 
     // Attempt silent authorized sign-in once on launch unless user explicitly signed out
     LaunchedEffect(skipAutoSignIn) {
         if (!skipAutoSignIn && googleConfigured) {
-            attemptAutoSignIn(
+            autoSignInJob = attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
-                onAuthSuccess = onAuthSuccess,
+                onAuthSuccess = { latestOnAuthSuccess() },
                 onUnauthenticated = { /* Stay on welcome screen for interactive Google Sign-In */ },
                 scope = scope
             )
         }
     }
 
+    fun launchGoogleSignIn() {
+        errorMessage = null
+        isWarningNotice = false
+        isLoading = true
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {
+                isLoading = false
+                latestOnAuthSuccess()
+            },
+            onAuthError = { msg ->
+                isLoading = false
+                isWarningNotice = false
+                errorMessage = msg
+            },
+            scope = scope,
+            onAuthCancelled = { diagnosticMsg ->
+                isLoading = false
+                if (!diagnosticMsg.isNullOrBlank()) {
+                    isWarningNotice = true
+                    errorMessage = diagnosticMsg
+                }
+            },
+            autoSignInJob = autoSignInJob
+        )
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
@@ -109,247 +154,112 @@ fun AuthScreen(
                         )
                     )
                 )
-                .padding(innerPadding),
-            contentAlignment = Alignment.Center
+                .padding(innerPadding)
         ) {
-            Column(
+            val isWideTablet = maxWidth >= 780.dp
+
+            // Floating Day/Night mode toggle pill at top-end (min 48.dp touch height)
+            Surface(
+                onClick = onToggleTheme,
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shadowElevation = 2.dp,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .align(Alignment.TopEnd)
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .height(48.dp)
+                    .testTag("auth_theme_toggle_button")
             ) {
-                // Hero Atelier Watercolor Artwork
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    shadowElevation = 8.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_hero_atelier_1797501692968),
-                            contentDescription = "Ilustração do ateliê de pintura PintaNum",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 10f)
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(14.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Palette,
-                                    contentDescription = null,
-                                    tint = CoralRose,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "PintaNum",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(26.dp))
-
-                Text(
-                    text = stringResource(R.string.auth_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-
-                Spacer(Modifier.height(10.dp))
-
-                Text(
-                    text = stringResource(R.string.auth_subtitle),
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(Modifier.height(22.dp))
-
-                // Quick feature highlights
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    HighlightPill(
-                        icon = Icons.Rounded.Palette,
-                        tint = CoralRose,
-                        label = "4 Categorias",
-                        modifier = Modifier.weight(1f)
-                    )
-                    HighlightPill(
-                        icon = Icons.Rounded.AutoAwesome,
-                        tint = MarigoldGold,
-                        label = "Recompensas",
-                        modifier = Modifier.weight(1f)
-                    )
-                    HighlightPill(
-                        icon = Icons.Rounded.CloudDone,
-                        tint = RoyalAmethyst,
-                        label = "Salvo na Nuvem",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                if (!googleConfigured && errorMessage == null) {
-                    Spacer(Modifier.height(16.dp))
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MarigoldGold.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, MarigoldGold.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = null,
-                                tint = MarigoldGold,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = "APK sem google-services.json: para ativar o Login Google nos builds do GitHub, adicione o secret GOOGLE_SERVICES_JSON no repositório — ou entre direto no Modo Teste abaixo.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(24.dp))
-
-                // Visible Interactive Sign in with Google button (mandatory fallback & primary CTA)
-                Button(
-                    onClick = {
-                        errorMessage = null
-                        isLoading = true
-                        onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            onAuthSuccess = {
-                                isLoading = false
-                                onAuthSuccess()
-                            },
-                            onAuthError = { msg ->
-                                isLoading = false
-                                errorMessage = msg
-                            },
-                            scope = scope,
-                            onAuthCancelled = {
-                                isLoading = false
-                            }
-                        )
-                    },
-                    enabled = !isLoading,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CoralRose,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .testTag("google_sign_in_button")
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            color = Color.White,
-                            strokeWidth = 2.5.dp
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(R.string.auth_sign_in_google),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                OutlinedButton(
-                    onClick = onEnterGuestMode,
-                    enabled = !isLoading,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("guest_test_mode_button")
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
+                        imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                         contentDescription = null,
-                        tint = RoyalAmethyst,
-                        modifier = Modifier.size(20.dp)
+                        tint = if (isDarkTheme) extraColors.coinAccent else MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = stringResource(R.string.auth_guest_test_mode),
-                        style = MaterialTheme.typography.titleMedium,
+                        text = if (isDarkTheme) "Modo Dia" else "Modo Noite",
+                        style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
+            }
 
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.auth_guest_test_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-
-                if (errorMessage != null) {
-                    Spacer(Modifier.height(14.dp))
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = if (isWideTablet) 36.dp else 24.dp,
+                        end = if (isWideTablet) 36.dp else 24.dp,
+                        top = 72.dp,
+                        bottom = 24.dp
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isWideTablet) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("auth_error_banner")
+                            .widthIn(max = 980.dp),
+                        horizontalArrangement = Arrangement.spacedBy(32.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            Text(
-                                text = errorMessage.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            TextButton(
-                                onClick = onEnterGuestMode,
-                                modifier = Modifier.testTag("auth_error_guest_cta")
+                            HeroAtelierCard()
+                            FeatureHighlightRow()
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(28.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            tonalElevation = 2.dp,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(
-                                    text = "Continuar no Modo Teste agora",
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                AuthFormContent(
+                                    googleConfigured = googleConfigured,
+                                    isLoading = isLoading,
+                                    errorMessage = errorMessage,
+                                    isWarningNotice = isWarningNotice,
+                                    appSha1 = appSha1,
+                                    onGoogleClick = ::launchGoogleSignIn,
+                                    onEnterGuestMode = onEnterGuestMode
                                 )
                             }
                         }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 520.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        HeroAtelierCard()
+                        Spacer(Modifier.height(22.dp))
+                        AuthFormContent(
+                            googleConfigured = googleConfigured,
+                            isLoading = isLoading,
+                            errorMessage = errorMessage,
+                            isWarningNotice = isWarningNotice,
+                            appSha1 = appSha1,
+                            showHighlightsInside = true,
+                            onGoogleClick = ::launchGoogleSignIn,
+                            onEnterGuestMode = onEnterGuestMode
+                        )
                     }
                 }
             }
@@ -358,8 +268,293 @@ fun AuthScreen(
 }
 
 @Composable
+private fun HeroAtelierCard() {
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        shadowElevation = 8.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Box {
+            Image(
+                painter = painterResource(id = R.drawable.img_hero_atelier_1797501692968),
+                contentDescription = "Ilustração do ateliê de pintura PintaNum",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 10f)
+            )
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "PintaNum",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeatureHighlightRow() {
+    val extraColors = LocalAtelierColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        HighlightPill(
+            icon = Icons.Rounded.Palette,
+            tint = MaterialTheme.colorScheme.primary,
+            label = "4 Categorias",
+            modifier = Modifier.weight(1f)
+        )
+        HighlightPill(
+            icon = Icons.Rounded.AutoAwesome,
+            tint = extraColors.coinAccent,
+            label = "Recompensas",
+            modifier = Modifier.weight(1f)
+        )
+        HighlightPill(
+            icon = Icons.Rounded.CloudDone,
+            tint = MaterialTheme.colorScheme.secondary,
+            label = "Salvo na Nuvem",
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun AuthFormContent(
+    googleConfigured: Boolean,
+    isLoading: Boolean,
+    errorMessage: String?,
+    isWarningNotice: Boolean,
+    appSha1: String?,
+    showHighlightsInside: Boolean = false,
+    onGoogleClick: () -> Unit,
+    onEnterGuestMode: () -> Unit
+) {
+    val extraColors = LocalAtelierColors.current
+    val clipboard = LocalClipboardManager.current
+    var sha1Copied by remember(errorMessage) { mutableStateOf(false) }
+
+    LaunchedEffect(sha1Copied) {
+        if (sha1Copied) {
+            delay(2000L)
+            sha1Copied = false
+        }
+    }
+
+    Text(
+        text = stringResource(R.string.auth_title),
+        style = MaterialTheme.typography.headlineMedium,
+        textAlign = TextAlign.Center,
+        color = MaterialTheme.colorScheme.onBackground
+    )
+
+    Spacer(Modifier.height(10.dp))
+
+    Text(
+        text = stringResource(R.string.auth_subtitle),
+        style = MaterialTheme.typography.bodyLarge,
+        textAlign = TextAlign.Center,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    if (showHighlightsInside) {
+        Spacer(Modifier.height(20.dp))
+        FeatureHighlightRow()
+    }
+
+    if (!googleConfigured && errorMessage == null) {
+        Spacer(Modifier.height(16.dp))
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = extraColors.warningContainer,
+            border = BorderStroke(1.dp, extraColors.warningAccent.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint = extraColors.warningAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "APK sem google-services.json: para ativar o Login Google nos builds do GitHub, adicione o secret GOOGLE_SERVICES_JSON no repositório — ou entre direto no Modo Teste abaixo.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extraColors.onWarningContainer
+                )
+            }
+        }
+    }
+
+    Spacer(Modifier.height(22.dp))
+
+    Button(
+        onClick = onGoogleClick,
+        enabled = !isLoading,
+        shape = RoundedCornerShape(18.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .testTag("google_sign_in_button")
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                color = MaterialTheme.colorScheme.onPrimary,
+                strokeWidth = 2.5.dp
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.auth_sign_in_google),
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+    }
+
+    Spacer(Modifier.height(12.dp))
+
+    OutlinedButton(
+        onClick = onEnterGuestMode,
+        enabled = !isLoading,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .testTag("guest_test_mode_button")
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.PlayArrow,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = stringResource(R.string.auth_guest_test_mode),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+
+    Spacer(Modifier.height(6.dp))
+    Text(
+        text = stringResource(R.string.auth_guest_test_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center
+    )
+
+    if (errorMessage != null) {
+        Spacer(Modifier.height(14.dp))
+        val bannerBg = if (isWarningNotice) {
+            extraColors.warningContainer
+        } else {
+            MaterialTheme.colorScheme.errorContainer
+        }
+        val bannerFg = if (isWarningNotice) {
+            extraColors.onWarningContainer
+        } else {
+            MaterialTheme.colorScheme.onErrorContainer
+        }
+        val showCopySha1 = !appSha1.isNullOrBlank() &&
+            errorMessage.contains("SHA-1", ignoreCase = true)
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = bannerBg,
+            border = if (isWarningNotice) {
+                BorderStroke(1.dp, extraColors.warningAccent.copy(alpha = 0.45f))
+            } else {
+                null
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("auth_error_banner")
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = bannerFg,
+                    textAlign = TextAlign.Center
+                )
+
+                if (showCopySha1 && appSha1 != null) {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(appSha1))
+                            sha1Copied = true
+                        },
+                        modifier = Modifier.testTag("copy_sha1_button")
+                    ) {
+                        Icon(
+                            imageVector = if (sha1Copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            tint = bannerFg,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (sha1Copied) "SHA-1 copiado!" else "Copiar SHA-1 deste APK",
+                            fontWeight = FontWeight.SemiBold,
+                            color = bannerFg
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(2.dp))
+                TextButton(
+                    onClick = onEnterGuestMode,
+                    modifier = Modifier.testTag("auth_error_guest_cta")
+                ) {
+                    Text(
+                        text = "Continuar no Modo Teste agora",
+                        fontWeight = FontWeight.SemiBold,
+                        color = bannerFg
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HighlightPill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     tint: Color,
     label: String,
     modifier: Modifier = Modifier
@@ -367,6 +562,7 @@ private fun HighlightPill(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         tonalElevation = 1.dp,
         modifier = modifier
     ) {
@@ -378,7 +574,7 @@ private fun HighlightPill(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(tint.copy(alpha = 0.14f)),
+                    .background(tint.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

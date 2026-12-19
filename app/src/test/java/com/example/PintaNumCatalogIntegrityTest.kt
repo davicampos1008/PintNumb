@@ -192,4 +192,30 @@ class PintaNumCatalogIntegrityTest {
         assertEquals("v1.0.10", picked?.tagName)
         assertTrue(AppUpdateManager.compareReleases(rNewest, rMiddle) > 0)
     }
+
+    @Test
+    fun googleAuthDiagnostics_surfacesSha1AndActionableReasonInsteadOfSilentFailure() {
+        val sampleSha1 = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD"
+
+        val playServicesBlocked = com.example.auth.classifyCancellationDiagnostic(
+            rawMessage = "[28444] Developer console is not set up correctly",
+            sha1 = sampleSha1
+        )
+        assertTrue(playServicesBlocked.isTechnicalFailure)
+        assertTrue(playServicesBlocked.userMessage.contains(sampleSha1))
+
+        val genericActivityCancel = com.example.auth.classifyCancellationDiagnostic(
+            rawMessage = "Activity is cancelled by the user.",
+            sha1 = sampleSha1
+        )
+        assertFalse(genericActivityCancel.isTechnicalFailure)
+        assertTrue(genericActivityCancel.userMessage.contains(sampleSha1))
+
+        val noCredMsg = com.example.auth.mapAuthFailureMessage(
+            androidx.credentials.exceptions.NoCredentialException("No credentials available"),
+            sha1 = sampleSha1
+        )
+        assertTrue(noCredMsg.contains("SHA-1"))
+        assertTrue(noCredMsg.contains(sampleSha1))
+    }
 }

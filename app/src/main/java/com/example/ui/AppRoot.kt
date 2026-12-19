@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,7 +27,9 @@ import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Redeem
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -35,9 +39,11 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -87,10 +93,7 @@ import com.example.ui.canvas.ColoringScreen
 import com.example.ui.gallery.ExploreScreen
 import com.example.ui.gallery.MyWorksScreen
 import com.example.ui.rewards.RewardsScreen
-import com.example.ui.theme.CoralRose
-import com.example.ui.theme.EmeraldMint
-import com.example.ui.theme.MarigoldGold
-import com.example.ui.theme.RoyalAmethyst
+import com.example.ui.theme.LocalAtelierColors
 import com.example.ui.update.SigningConflictDialog
 import com.example.ui.update.UpdateAvailableDialog
 import com.example.ui.update.UpdateSettingsDialog
@@ -116,7 +119,10 @@ private enum class AtelierTab(
 }
 
 @Composable
-fun PintaNumAppRoot() {
+fun PintaNumAppRoot(
+    isDarkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {}
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val sessionPersistence = remember(context) { SessionPersistenceManager(context) }
@@ -204,6 +210,8 @@ fun PintaNumAppRoot() {
                             currentUserId = uid,
                             displayName = displayName,
                             isGuestMode = false,
+                            isDarkTheme = isDarkTheme,
+                            onToggleTheme = onToggleTheme,
                             sessionPersistence = sessionPersistence,
                             hasExternalTopBanner = hasTopUpdateBanner,
                             hasUpdateBadge = hasUpdateBadge,
@@ -227,6 +235,8 @@ fun PintaNumAppRoot() {
                             currentUserId = LocalGuestAtelierDataSource.GUEST_USER_ID,
                             displayName = "Visitante",
                             isGuestMode = true,
+                            isDarkTheme = isDarkTheme,
+                            onToggleTheme = onToggleTheme,
                             sessionPersistence = sessionPersistence,
                             hasExternalTopBanner = hasTopUpdateBanner,
                             hasUpdateBadge = hasUpdateBadge,
@@ -244,8 +254,12 @@ fun PintaNumAppRoot() {
                 else -> {
                     AuthScreen(
                         skipAutoSignIn = skipAutoSignIn,
+                        isDarkTheme = isDarkTheme,
+                        onToggleTheme = onToggleTheme,
                         onAuthSuccess = {
                             skipAutoSignIn = false
+                            isGuestTestMode = false
+                            sessionPersistence.setGuestModeSaved(false)
                             currentUser = if (firebaseReady) Firebase.auth.currentUser else null
                         },
                         onEnterGuestMode = {
@@ -313,6 +327,8 @@ private fun AuthenticatedAtelierShell(
     currentUserId: String,
     displayName: String,
     isGuestMode: Boolean,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
     sessionPersistence: SessionPersistenceManager,
     hasExternalTopBanner: Boolean,
     hasUpdateBadge: Boolean,
@@ -434,7 +450,9 @@ private fun AuthenticatedAtelierShell(
                 onSaveResumeState = { resumeState ->
                     sessionPersistence.saveCanvasResumeState(currentUserId, openArtwork.id, resumeState)
                 },
-                hasExternalTopBanner = hasExternalTopBanner
+                hasExternalTopBanner = hasExternalTopBanner,
+                isDarkTheme = isDarkTheme,
+                onToggleTheme = onToggleTheme
             )
             return
         } else if (uiState is AtelierUiState.Loading) {
@@ -446,7 +464,7 @@ private fun AuthenticatedAtelierShell(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = CoralRose)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             }
             return
@@ -460,7 +478,7 @@ private fun AuthenticatedAtelierShell(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavigationRail = maxWidth >= 700.dp
+        val isTabletWidth = maxWidth >= 700.dp
 
         Scaffold(
             contentWindowInsets = scaffoldInsets,
@@ -470,7 +488,10 @@ private fun AuthenticatedAtelierShell(
                 AtelierTopHeader(
                     uiState = uiState,
                     isGuestMode = isGuestMode,
+                    isDarkTheme = isDarkTheme,
+                    isTabletWidth = isTabletWidth,
                     hasUpdateBadge = hasUpdateBadge,
+                    onToggleTheme = onToggleTheme,
                     onOpenUpdateSettings = onOpenUpdateSettings,
                     onSignOut = {
                         viewModel.flushPendingSaves()
@@ -488,24 +509,27 @@ private fun AuthenticatedAtelierShell(
                 )
             },
             bottomBar = {
-                if (!useNavigationRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ) {
-                        AtelierTab.entries.forEach { tab ->
-                            val selected = activeTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { selectTab(tab) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = { Text(tab.label) },
-                                modifier = Modifier.testTag(tab.tag)
-                            )
+                if (!isTabletWidth) {
+                    Column {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ) {
+                            AtelierTab.entries.forEach { tab ->
+                                val selected = activeTab == tab
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { selectTab(tab) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label
+                                        )
+                                    },
+                                    label = { Text(tab.label) },
+                                    modifier = Modifier.testTag(tab.tag)
+                                )
+                            }
                         }
                     }
                 }
@@ -516,10 +540,12 @@ private fun AuthenticatedAtelierShell(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useNavigationRail) {
+                if (isTabletWidth) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxHeight()
                     ) {
+                        Spacer(Modifier.height(12.dp))
                         AtelierTab.entries.forEach { tab ->
                             val selected = activeTab == tab
                             NavigationRailItem(
@@ -536,16 +562,22 @@ private fun AuthenticatedAtelierShell(
                             )
                         }
                     }
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
 
-                Box(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
                     when (val state = uiState) {
                         is AtelierUiState.Loading -> {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator(color = CoralRose)
+                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                             }
                         }
 
@@ -582,8 +614,8 @@ private fun AuthenticatedAtelierShell(
                                         Button(
                                             onClick = { viewModel.retrySync() },
                                             colors = ButtonDefaults.buttonColors(
-                                                containerColor = CoralRose,
-                                                contentColor = Color.White
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary
                                             ),
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -606,7 +638,10 @@ private fun AuthenticatedAtelierShell(
                                                     .fillMaxWidth()
                                                     .testTag("error_switch_guest_button")
                                             ) {
-                                                Text("Usar Modo Teste (offline)")
+                                                Text(
+                                                    text = "Usar Modo Teste (offline)",
+                                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                                )
                                             }
                                             Spacer(Modifier.height(4.dp))
                                             TextButton(
@@ -695,134 +730,167 @@ private fun AuthenticatedAtelierShell(
 private fun AtelierTopHeader(
     uiState: AtelierUiState,
     isGuestMode: Boolean,
+    isDarkTheme: Boolean,
+    isTabletWidth: Boolean,
     hasUpdateBadge: Boolean,
+    onToggleTheme: () -> Unit,
     onOpenUpdateSettings: () -> Unit,
     onSignOut: () -> Unit
 ) {
+    val extraColors = LocalAtelierColors.current
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 2.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 18.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "PintaNum",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = CoralRose
-                    )
-                    if (isGuestMode) {
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = RoyalAmethyst.copy(alpha = 0.14f)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = if (isTabletWidth) 24.dp else 14.dp,
+                        end = if (isTabletWidth) 12.dp else 4.dp,
+                        top = 8.dp,
+                        bottom = 8.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "PintaNum",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
+                        if (isGuestMode) {
+                            Spacer(Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = "Teste",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (uiState is AtelierUiState.Ready) {
+                        Text(
+                            text = if (isGuestMode) {
+                                "Salvo no aparelho"
+                            } else {
+                                "Olá, ${uiState.profile.displayName.substringBefore(" ")}!"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                if (uiState is AtelierUiState.Ready) {
+                    // Coins balance pill
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = extraColors.coinChipBg
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(
+                                horizontal = if (isTabletWidth) 11.dp else 8.dp,
+                                vertical = 5.dp
+                            ),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MonetizationOn,
+                                contentDescription = "Moedas",
+                                tint = extraColors.coinAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "Modo Teste",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = RoyalAmethyst,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                text = uiState.profile.coins.toString(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = extraColors.coinChipText,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(5.dp))
+                    // Hints balance pill
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(
+                                horizontal = if (isTabletWidth) 10.dp else 8.dp,
+                                vertical = 5.dp
+                            ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.TipsAndUpdates,
+                                contentDescription = "Dicas",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = uiState.profile.hints.toString(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1
                             )
                         }
                     }
                 }
-                if (uiState is AtelierUiState.Ready) {
-                    Text(
-                        text = if (isGuestMode) {
-                            "Progresso salvo no dispositivo"
-                        } else {
-                            "Olá, ${uiState.profile.displayName.substringBefore(" ")}!"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
 
-            if (uiState is AtelierUiState.Ready) {
-                // Coins balance pill
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = MarigoldGold.copy(alpha = 0.16f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MonetizationOn,
-                            contentDescription = "Moedas",
-                            tint = MarigoldGold,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = uiState.profile.coins.toString(),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
-                // Hints balance pill
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = RoyalAmethyst.copy(alpha = 0.14f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.TipsAndUpdates,
-                            contentDescription = "Dicas",
-                            tint = RoyalAmethyst,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = uiState.profile.hints.toString(),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-
-            IconButton(
-                onClick = onOpenUpdateSettings,
-                modifier = Modifier.testTag("check_updates_button")
-            ) {
-                BadgedBox(
-                    badge = {
-                        if (hasUpdateBadge) {
-                            Badge(containerColor = EmeraldMint)
-                        }
-                    }
+                IconButton(
+                    onClick = onToggleTheme,
+                    modifier = Modifier.testTag("theme_toggle_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.SystemUpdate,
-                        contentDescription = "Verificar atualizações",
-                        tint = if (hasUpdateBadge) EmeraldMint else MaterialTheme.colorScheme.onSurfaceVariant
+                        imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        contentDescription = if (isDarkTheme) "Alternar para modo dia" else "Alternar para modo noite",
+                        tint = if (isDarkTheme) extraColors.coinAccent else MaterialTheme.colorScheme.secondary
+                    )
+                }
+
+                IconButton(
+                    onClick = onOpenUpdateSettings,
+                    modifier = Modifier.testTag("check_updates_button")
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (hasUpdateBadge) {
+                                Badge(containerColor = extraColors.successBadgeBg)
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = "Verificar atualizações",
+                            tint = if (hasUpdateBadge) extraColors.successAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onSignOut,
+                    modifier = Modifier.testTag("sign_out_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Logout,
+                        contentDescription = "Sair da conta",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-
-            IconButton(
-                onClick = onSignOut,
-                modifier = Modifier.testTag("sign_out_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Logout,
-                    contentDescription = "Sair da conta",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }

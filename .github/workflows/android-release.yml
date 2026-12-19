@@ -228,13 +228,17 @@ jobs:
               for o in oauth if o.get("client_type") == 1
           }
 
+          signing_sha1_colon = ":".join(
+              signing_sha1.upper()[i:i+2] for i in range(0, len(signing_sha1), 2)
+          ) if signing_sha1 else ""
+
           sha_note = "OK"
           if not has_web_client:
               print("::warning::oauth_client com client_type=3 (Web Client ID) não encontrado no google-services.json; Login Google pode falhar.")
               sha_note = "Aviso: Web Client ID (client_type=3) ausente"
           elif signing_sha1 and signing_sha1 not in cert_hashes:
-              print(f"::warning::SHA-1 do keystore ({signing_sha1}) não está listado no google-services.json ({sorted(cert_hashes)}). Login Google falhará até registrar este SHA-1 no Firebase Console!")
-              sha_note = f"Aviso: SHA-1 `{signing_sha1}` ausente no Firebase"
+              print(f"::warning::SHA-1 do keystore ({signing_sha1_colon}) não está listado no google-services.json ({sorted(cert_hashes)}). Login Google falhará até registrar este SHA-1 no Firebase Console!")
+              sha_note = f"Aviso: SHA-1 `{signing_sha1_colon}` ausente no Firebase Console"
 
           print(f"app/google-services.json validado com sucesso via {source_label} (webClient={has_web_client}, sha1Match={signing_sha1 in cert_hashes if signing_sha1 else 'n/a'}).")
           if summary_path:

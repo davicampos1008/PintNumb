@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -68,6 +70,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.artworks.ArtworkCatalog
@@ -79,8 +82,8 @@ import com.example.model.ArtworkCategory
 import com.example.model.Difficulty
 import com.example.ui.components.ArtworkPreviewCanvas
 import com.example.ui.components.PreviewRenderMode
-import com.example.ui.theme.CoralRose
 import com.example.ui.theme.EmeraldMint
+import com.example.ui.theme.LocalAtelierColors
 import com.example.ui.theme.MarigoldGold
 import com.example.ui.theme.RoyalAmethyst
 import com.example.ui.theme.SkyCerulean
@@ -119,113 +122,176 @@ fun ExploreScreen(
         }
     }
 
-    LazyVerticalGrid(
-        state = gridState,
-        columns = GridCells.Adaptive(minSize = 162.dp),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = modifier.fillMaxSize()
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Featured Cinema & Fairytale Collection Banner
-        item(span = { GridItemSpan(maxLineSpan) }, contentType = { "featured_banner" }) {
-            FeaturedCinemaBanner(
-                onExploreCinema = { onSelectCategory(ArtworkCategory.CINEMA) }
-            )
+        val isMediumOrWider = maxWidth >= 600.dp
+        val isExpandedTablet = maxWidth >= 840.dp
+        val cardMinWidth = when {
+            isExpandedTablet -> 204.dp
+            isMediumOrWider -> 184.dp
+            else -> 158.dp
         }
-
-        // Daily Chest Prompt Pill (shown prominently when available!)
-        if (canClaimDaily) {
-            item(span = { GridItemSpan(maxLineSpan) }, contentType = { "daily_callout" }) {
-                DailyBonusCallout(onClick = onOpenRewards)
-            }
+        val horizontalPadding = when {
+            isExpandedTablet -> 24.dp
+            isMediumOrWider -> 20.dp
+            else -> 16.dp
         }
+        val gridSpacing = if (isMediumOrWider) 16.dp else 12.dp
+        val bannerHeight = if (isExpandedTablet) 168.dp else 152.dp
 
-        // Category Filter Row (Animais, Mandalas, Paisagens, Cinema & Séries)
-        item(span = { GridItemSpan(maxLineSpan) }, contentType = { "category_strip" }) {
-            CategoryFilterStrip(
-                selectedCategory = filterState.selectedCategory,
-                onSelectCategory = onSelectCategory
-            )
-        }
-
-        // Sub-themes for Cinema & Séries (Mundo Bruxo, Lobo & Mistério, Contos Clássicos, Animações)
-        if (filterState.selectedCategory == ArtworkCategory.CINEMA) {
-            item(span = { GridItemSpan(maxLineSpan) }, contentType = { "subtheme_strip" }) {
-                CinemaSubThemeStrip(
-                    selectedSubTheme = filterState.selectedSubTheme,
-                    onSelectSubTheme = onSelectSubTheme
-                )
-            }
-        }
-
-        // Difficulty Filter Row (Todas, Fácil, Médio, Difícil)
-        item(span = { GridItemSpan(maxLineSpan) }, contentType = { "difficulty_strip" }) {
-            DifficultyFilterRow(
-                selectedDifficulty = filterState.selectedDifficulty,
-                onSelectDifficulty = onSelectDifficulty
-            )
-        }
-
-        if (artworks.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, contentType = { "empty_state" }) {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Adaptive(minSize = cardMinWidth),
+            contentPadding = PaddingValues(
+                start = horizontalPadding,
+                end = horizontalPadding,
+                top = 10.dp,
+                bottom = 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (isMediumOrWider) 16.dp else 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(gridSpacing),
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 1280.dp)
+        ) {
+            // Featured Cinema & Fairytale Collection Banner (+ side-by-side Daily Chest on tablets)
+            if (isExpandedTablet && canClaimDaily) {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = { "featured_tablet_row" }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Palette,
-                            contentDescription = null,
-                            tint = CoralRose,
-                            modifier = Modifier.size(40.dp)
+                        FeaturedCinemaBanner(
+                            onExploreCinema = { onSelectCategory(ArtworkCategory.CINEMA) },
+                            bannerHeight = bannerHeight,
+                            modifier = Modifier.weight(1.45f)
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = "Nenhuma tela com este filtro",
-                            style = MaterialTheme.typography.titleMedium
+                        DailyBonusCallout(
+                            onClick = onOpenRewards,
+                            compactTabletCard = true,
+                            cardHeight = bannerHeight,
+                            modifier = Modifier.weight(1f)
                         )
-                        Spacer(Modifier.height(6.dp))
-                        TextButton(
-                            onClick = {
-                                onSelectCategory(null)
-                                onSelectDifficulty(null)
-                            }
-                        ) {
-                            Text("Ver todas as pinturas")
-                        }
+                    }
+                }
+            } else {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = { "featured_banner" }) {
+                    FeaturedCinemaBanner(
+                        onExploreCinema = { onSelectCategory(ArtworkCategory.CINEMA) },
+                        bannerHeight = bannerHeight
+                    )
+                }
+
+                if (canClaimDaily) {
+                    item(span = { GridItemSpan(maxLineSpan) }, contentType = { "daily_callout" }) {
+                        DailyBonusCallout(
+                            onClick = onOpenRewards,
+                            compactTabletCard = false,
+                            cardHeight = Dp.Unspecified
+                        )
                     }
                 }
             }
-        } else {
-            items(
-                items = artworks,
-                key = { it.id },
-                contentType = { "artwork_card" }
-            ) { artwork ->
-                val isUnlocked = artwork.unlockCost <= 0 || artwork.id in unlockedSet
-                val filled = optimisticFills[artwork.id] ?: progressMap[artwork.id]?.filledSet ?: emptySet()
-                val isCompleted = progressMap[artwork.id]?.completed == true || filled.size >= artwork.totalRegions
 
-                ArtworkGalleryCard(
-                    artwork = artwork,
-                    filledRegions = filled,
-                    isUnlocked = isUnlocked,
-                    isCompleted = isCompleted,
-                    onClick = {
-                        if (isUnlocked) {
-                            onOpenArtwork(artwork)
-                        } else {
-                            pendingUnlockArtwork = artwork
+            // Category Filter Row (Animais, Mandalas, Paisagens, Cinema & Séries)
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = { "category_strip" }) {
+                CategoryFilterStrip(
+                    selectedCategory = filterState.selectedCategory,
+                    onSelectCategory = onSelectCategory
+                )
+            }
+
+            // Sub-themes for Cinema & Séries
+            if (filterState.selectedCategory == ArtworkCategory.CINEMA) {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = { "subtheme_strip" }) {
+                    CinemaSubThemeStrip(
+                        selectedSubTheme = filterState.selectedSubTheme,
+                        onSelectSubTheme = onSelectSubTheme
+                    )
+                }
+            }
+
+            // Difficulty Filter Row (Todas, Fácil, Médio, Difícil)
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = { "difficulty_strip" }) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    DifficultyFilterRow(
+                        selectedDifficulty = filterState.selectedDifficulty,
+                        onSelectDifficulty = onSelectDifficulty,
+                        modifier = Modifier.widthIn(max = 560.dp)
+                    )
+                }
+            }
+
+            if (artworks.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = { "empty_state" }) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 20.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Palette,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(40.dp)
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = "Nenhuma tela com este filtro",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                TextButton(
+                                    onClick = {
+                                        onSelectCategory(null)
+                                        onSelectDifficulty(null)
+                                    }
+                                ) {
+                                    Text("Ver todas as pinturas")
+                                }
+                            }
                         }
                     }
-                )
+                }
+            } else {
+                items(
+                    items = artworks,
+                    key = { it.id },
+                    contentType = { "artwork_card" }
+                ) { artwork ->
+                    val isUnlocked = artwork.unlockCost <= 0 || artwork.id in unlockedSet
+                    val filled = optimisticFills[artwork.id] ?: progressMap[artwork.id]?.filledSet ?: emptySet()
+                    val isCompleted = progressMap[artwork.id]?.completed == true || filled.size >= artwork.totalRegions
+
+                    ArtworkGalleryCard(
+                        artwork = artwork,
+                        filledRegions = filled,
+                        isUnlocked = isUnlocked,
+                        isCompleted = isCompleted,
+                        onClick = {
+                            if (isUnlocked) {
+                                onOpenArtwork(artwork)
+                            } else {
+                                pendingUnlockArtwork = artwork
+                            }
+                        }
+                    )
+                }
             }
         }
     }
@@ -244,11 +310,15 @@ fun ExploreScreen(
 }
 
 @Composable
-private fun FeaturedCinemaBanner(onExploreCinema: () -> Unit) {
+private fun FeaturedCinemaBanner(
+    onExploreCinema: () -> Unit,
+    bannerHeight: Dp = 152.dp,
+    modifier: Modifier = Modifier
+) {
     Surface(
         shape = RoundedCornerShape(24.dp),
         shadowElevation = 4.dp,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onExploreCinema)
             .testTag("featured_cinema_banner")
@@ -256,7 +326,7 @@ private fun FeaturedCinemaBanner(onExploreCinema: () -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(152.dp)
+                .height(bannerHeight)
         ) {
             Image(
                 painter = painterResource(id = R.drawable.img_banner_cinema_1797501690989),
@@ -270,9 +340,9 @@ private fun FeaturedCinemaBanner(onExploreCinema: () -> Unit) {
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Color(0xCC1E1636),
-                                Color(0x882E1E4A),
-                                Color(0x22000000)
+                                Color(0xD91A122E),
+                                Color(0xA6291A42),
+                                Color(0x400E0A17)
                             )
                         )
                     )
@@ -314,7 +384,9 @@ private fun FeaturedCinemaBanner(onExploreCinema: () -> Unit) {
                 Text(
                     text = "Super-Heróis, Mundo Bruxo, Lobos, Contos Clássicos e Pixar",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.88f)
+                    color = Color.White.copy(alpha = 0.90f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -322,48 +394,100 @@ private fun FeaturedCinemaBanner(onExploreCinema: () -> Unit) {
 }
 
 @Composable
-private fun DailyBonusCallout(onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        border = BorderStroke(1.dp, MarigoldGold.copy(alpha = 0.5f)),
-        modifier = Modifier
+private fun DailyBonusCallout(
+    onClick: () -> Unit,
+    compactTabletCard: Boolean,
+    cardHeight: Dp,
+    modifier: Modifier = Modifier
+) {
+    val extraColors = LocalAtelierColors.current
+    val baseModifier = if (cardHeight != Dp.Unspecified) {
+        modifier
             .fillMaxWidth()
+            .height(cardHeight)
+    } else {
+        modifier.fillMaxWidth()
+    }
+
+    Surface(
+        shape = RoundedCornerShape(if (compactTabletCard) 24.dp else 18.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        border = BorderStroke(1.dp, extraColors.coinAccent.copy(alpha = 0.45f)),
+        modifier = baseModifier
+            .clip(RoundedCornerShape(if (compactTabletCard) 24.dp else 18.dp))
             .clickable(onClick = onClick)
             .testTag("daily_bonus_banner")
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
+        if (compactTabletCard) {
+            Column(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(MarigoldGold),
-                contentAlignment = Alignment.Center
+                    .fillMaxSize()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Star,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(extraColors.coinAccent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "Baú Diário disponível!",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Toque para resgatar +50 moedas e +2 dicas grátis hoje.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.88f)
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Baú Diário disponível!",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer
-                )
-                Text(
-                    text = "Toque para resgatar +50 moedas e +2 dicas grátis",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
-                )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(extraColors.coinAccent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Baú Diário disponível!",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                    Text(
+                        text = "Toque para resgatar +50 moedas e +2 dicas grátis",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.88f)
+                    )
+                }
             }
         }
     }
@@ -400,9 +524,17 @@ private fun CategoryFilterStrip(
                     )
                 },
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = CoralRose,
-                    selectedLabelColor = Color.White,
-                    selectedLeadingIconColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = selected,
+                    borderColor = MaterialTheme.colorScheme.outline
                 ),
                 modifier = Modifier
                     .height(48.dp)
@@ -428,8 +560,15 @@ private fun CinemaSubThemeStrip(
                 onClick = { onSelectSubTheme(subTheme) },
                 label = { Text(subTheme) },
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = RoyalAmethyst,
-                    selectedLabelColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onSecondary
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = selected,
+                    borderColor = MaterialTheme.colorScheme.outline
                 ),
                 modifier = Modifier
                     .height(48.dp)
@@ -442,7 +581,8 @@ private fun CinemaSubThemeStrip(
 @Composable
 private fun DifficultyFilterRow(
     selectedDifficulty: Difficulty?,
-    onSelectDifficulty: (Difficulty?) -> Unit
+    onSelectDifficulty: (Difficulty?) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val options: List<Pair<Difficulty?, String>> = listOf(
         null to "Todas",
@@ -451,24 +591,28 @@ private fun DifficultyFilterRow(
         Difficulty.HARD to "Difícil"
     )
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         options.forEach { (diff, label) ->
             val selected = selectedDifficulty == diff
-            val accent = when (diff) {
+            val selectedBg = when (diff) {
                 Difficulty.EASY -> EmeraldMint
                 Difficulty.MEDIUM -> SkyCerulean
                 Difficulty.HARD -> RoyalAmethyst
                 null -> MaterialTheme.colorScheme.secondary
             }
+            val selectedFg = when (diff) {
+                null -> MaterialTheme.colorScheme.onSecondary
+                else -> Color.White
+            }
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = if (selected) accent else MaterialTheme.colorScheme.surface,
+                color = if (selected) selectedBg else MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
                     1.dp,
-                    if (selected) accent else MaterialTheme.colorScheme.outline
+                    if (selected) selectedBg else MaterialTheme.colorScheme.outline
                 ),
                 modifier = Modifier
                     .weight(1f)
@@ -481,7 +625,7 @@ private fun DifficultyFilterRow(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+                        color = if (selected) selectedFg else MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -498,6 +642,7 @@ fun ArtworkGalleryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val extraColors = LocalAtelierColors.current
     val progress = (filledRegions.size.toFloat() / artwork.totalRegions.coerceAtLeast(1)).coerceIn(0f, 1f)
     val diffColor = when (artwork.difficulty) {
         Difficulty.EASY -> EmeraldMint
@@ -508,8 +653,8 @@ fun ArtworkGalleryCard(
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -548,7 +693,7 @@ fun ArtworkGalleryCard(
                 if (isCompleted) {
                     Surface(
                         shape = CircleShape,
-                        color = EmeraldMint,
+                        color = extraColors.successBadgeBg,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(10.dp)
@@ -568,12 +713,13 @@ fun ArtworkGalleryCard(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color(0x551F162E)),
+                            .background(Color(0x66140F20)),
                         contentAlignment = Alignment.Center
                     ) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -582,7 +728,7 @@ fun ArtworkGalleryCard(
                                 Icon(
                                     imageVector = Icons.Rounded.Lock,
                                     contentDescription = "Bloqueada",
-                                    tint = MarigoldGold,
+                                    tint = extraColors.coinAccent,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(Modifier.width(5.dp))
@@ -600,7 +746,7 @@ fun ArtworkGalleryCard(
                 if (artwork.inspirationTag != null && isUnlocked && !isCompleted) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = Color(0xCC251D2C),
+                        color = Color(0xD920172B),
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(8.dp)
@@ -623,6 +769,7 @@ fun ArtworkGalleryCard(
                 Text(
                     text = artwork.title,
                     style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -645,13 +792,13 @@ fun ArtworkGalleryCard(
                                 .weight(1f)
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(999.dp)),
-                            color = CoralRose,
+                            color = MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
                         Text(
                             text = "${(progress * 100).toInt()}%",
                             style = MaterialTheme.typography.labelSmall,
-                            color = CoralRose
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 } else if (isUnlocked && !isCompleted) {
@@ -659,7 +806,7 @@ fun ArtworkGalleryCard(
                     Text(
                         text = "+${artwork.rewardCoins} moedas ao finalizar",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MarigoldGold
+                        color = extraColors.coinAccent
                     )
                 }
             }
@@ -674,6 +821,7 @@ private fun UnlockArtworkDialog(
     onConfirmUnlock: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val extraColors = LocalAtelierColors.current
     val canAfford = userCoins >= artwork.unlockCost
 
     AlertDialog(
@@ -688,6 +836,7 @@ private fun UnlockArtworkDialog(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.size(156.dp)
                 ) {
                     ArtworkPreviewCanvas(
@@ -706,6 +855,7 @@ private fun UnlockArtworkDialog(
                 Text(
                     text = "${artwork.difficulty.displayName} • ${artwork.colorCount} cores • ${artwork.totalRegions} áreas",
                     style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(6.dp))
@@ -716,7 +866,7 @@ private fun UnlockArtworkDialog(
                         "Saldo atual: $userCoins moedas. Faltam ${artwork.unlockCost - userCoins} moedas — pinte outras obras ou resgate o Baú Diário!"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (canAfford) EmeraldMint else CoralRose
+                    color = if (canAfford) extraColors.successAccent else MaterialTheme.colorScheme.error
                 )
             }
         },
@@ -724,7 +874,10 @@ private fun UnlockArtworkDialog(
             Button(
                 onClick = onConfirmUnlock,
                 enabled = canAfford,
-                colors = ButtonDefaults.buttonColors(containerColor = CoralRose),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier.testTag("confirm_unlock_button")
             ) {
                 Text("Desbloquear (${artwork.unlockCost} moedas)")

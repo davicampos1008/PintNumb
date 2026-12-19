@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.CoralRose
 import com.example.ui.theme.EmeraldMint
+import com.example.ui.theme.LocalAtelierColors
 import com.example.ui.theme.RoyalAmethyst
 import com.example.update.AppReleaseInfo
 import com.example.update.UpdateUiState
@@ -247,7 +248,10 @@ fun UpdateTopBanner(
                         )
                         if (state.retryRelease != null) {
                             TextButton(onClick = { onRetryDownload(state.retryRelease) }) {
-                                Text("Tentar")
+                                Text(
+                                    text = "Tentar",
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
                             }
                         }
                         IconButton(onClick = onDismissMessage) {
@@ -311,13 +315,14 @@ fun UpdateAvailableDialog(
     onAcceptDownload: () -> Unit,
     onDecline: () -> Unit
 ) {
+    val extraColors = LocalAtelierColors.current
     AlertDialog(
         onDismissRequest = onDecline,
         icon = {
             Icon(
                 imageVector = Icons.Rounded.SystemUpdate,
                 contentDescription = null,
-                tint = CoralRose,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(30.dp)
             )
         },
@@ -331,7 +336,7 @@ fun UpdateAvailableDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = RoyalAmethyst.copy(alpha = 0.12f)
+                    color = MaterialTheme.colorScheme.secondaryContainer
                 ) {
                     val sizeText = if (release.apkSizeBytes > 0L) {
                         " • ${formatMb(release.apkSizeBytes)}"
@@ -341,7 +346,7 @@ fun UpdateAvailableDialog(
                     Text(
                         text = "PintaNum v${release.versionName}$sizeText",
                         style = MaterialTheme.typography.labelLarge,
-                        color = RoyalAmethyst,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
@@ -353,12 +358,12 @@ fun UpdateAvailableDialog(
                 if (hasSigningConflict) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = ConflictAmber.copy(alpha = 0.14f)
+                        color = extraColors.warningContainer
                     ) {
                         Text(
                             text = "Aviso: a versão instalada no aparelho usa outra chave de assinatura. Ao concluir o download, vamos guiar a reinstalação única para evitar conflito.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = ConflictAmber,
+                            color = extraColors.onWarningContainer,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                         )
                     }
@@ -374,7 +379,10 @@ fun UpdateAvailableDialog(
         confirmButton = {
             Button(
                 onClick = onAcceptDownload,
-                colors = ButtonDefaults.buttonColors(containerColor = CoralRose),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier.testTag("update_accept_download_button")
             ) {
                 Text("Atualizar")
@@ -399,13 +407,14 @@ fun SigningConflictDialog(
     onTryInstallAnyway: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val extraColors = LocalAtelierColors.current
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
                 imageVector = Icons.Rounded.WarningAmber,
                 contentDescription = null,
-                tint = ConflictAmber,
+                tint = extraColors.warningAccent,
                 modifier = Modifier.size(30.dp)
             )
         },
@@ -442,7 +451,10 @@ fun SigningConflictDialog(
                 )
                 Button(
                     onClick = onOpenInBrowser,
-                    colors = ButtonDefaults.buttonColors(containerColor = CoralRose),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("conflict_open_browser_button")
@@ -494,7 +506,7 @@ fun UpdateSettingsDialog(
             Icon(
                 imageVector = Icons.Rounded.SystemUpdate,
                 contentDescription = null,
-                tint = RoyalAmethyst
+                tint = MaterialTheme.colorScheme.secondary
             )
         },
         title = { Text("Atualizações do PintaNum") },
@@ -506,7 +518,7 @@ fun UpdateSettingsDialog(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "O sensor silencioso verifica a cada 5 segundos se há uma nova atualização disponível no repositório GitHub.",
+                    text = "O sensor silencioso verifica a cada 5 segundos se há uma nova atualização disponível no repositório GitHub (sempre puxando a mais recente).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -526,7 +538,10 @@ fun UpdateSettingsDialog(
             Button(
                 onClick = { onSaveAndCheck(repoInput) },
                 enabled = !isChecking,
-                colors = ButtonDefaults.buttonColors(containerColor = CoralRose),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier.testTag("update_check_now_button")
             ) {
                 Text(if (isChecking) "Verificando..." else "Verificar agora")
