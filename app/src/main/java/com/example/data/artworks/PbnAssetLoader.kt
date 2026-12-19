@@ -26,14 +26,17 @@ import java.util.zip.GZIPInputStream
  */
 object PbnAssetLoader {
 
-    // Bounded LRU cache for parsed geometries so browsing all 68+ works never grows RAM unboundedly
-    private val geometryCache = object : LruCache<String, ArtworkGeometry>(10) {}
+    // Bounded LRU cache for parsed geometries so browsing all 123+ works stays fast and bounded
+    private val geometryCache = object : LruCache<String, ArtworkGeometry>(12) {}
 
     // Cache up to 3 Full-HD 1024x1024 ARGB_8888 bitmaps (~12 MB max) for crisp canvas rendering
     private val fullHdBitmapCache = object : LruCache<Int, ImageBitmap>(3) {}
 
-    // Cache up to 28 opaque 512x512 RGB_565 card thumbnails (~14 MB max — half the RAM of ARGB_8888!)
-    private val thumbBitmapCache = object : LruCache<Int, ImageBitmap>(28) {}
+    // Cache up to 64 opaque 512x512 RGB_565 card thumbnails (~32 MB max) for glitch-free catalog scrolling
+    private val thumbBitmapCache = object : LruCache<Int, ImageBitmap>(64) {}
+
+    // Cache pre-composited 384x384 in-progress thumbnails keyed by "artworkId:filledCount" so gallery scrolling stays 120fps
+    private val inProgressPreviewCache = object : LruCache<String, ImageBitmap>(36) {}
 
     fun getCachedGeometry(artworkId: String): ArtworkGeometry? = synchronized(geometryCache) {
         geometryCache.get(artworkId)
@@ -47,11 +50,17 @@ object PbnAssetLoader {
         thumbBitmapCache.get(resId)
     }
 
+    fun getCachedInProgressPreview(artworkId: String, filledCount: Int): ImageBitmap? =
+        synchronized(inProgressPreviewCache) {
+            inProgressPreviewCache.get("$artworkId:$filledCount")
+        }
+
     suspend fun loadGeometry(context: Context, artworkId: String): ArtworkGeometry {
         getCachedGeometry(artworkId)?.let { return it }
         return withContext(Dispatchers.IO) {
             getCachedGeometry(artworkId)?.let { return@withContext it }
             val parsed = parsePbnAsset(context.applicationContext, artworkId)
+            parsed.spatialGrid // Pre-warm 8x8 spatial bucket index off the main thread
             synchronized(geometryCache) {
                 geometryCache.put(artworkId, parsed)
             }
@@ -93,6 +102,88 @@ object PbnAssetLoader {
                 thumbBitmapCache.put(resId, img)
             }
             img
+        }
+    }
+
+    suspend fun renderInProgressPreview(
+        artworkId: String,
+        thumbAndroid: Bitmap,
+        geometry: ArtworkGeometry,
+        filledRegions: Set<Int>
+    ): ImageBitmap {
+        val cacheKey = "$artworkId:${filledRegions.size}"
+        synchronized(inProgressPreviewCache) {
+            inProgressPreviewCache.get(cacheKey)?.let { return it }
+        }
+        return withContext(Dispatchers.Default) {
+            synchronized(inProgressPreviewCache) {
+                inProgressPreviewCache.get(cacheKey)?.let { return@withContext it }
+            }
+            val size = 384
+            val out = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
+            val canvas = android.graphics.Canvas(out)
+
+            val satMatrix = android.graphics.ColorMatrix().apply { setSaturation(0.12f) }
+            val brightMatrix = android.graphics.ColorMatrix(
+                floatArrayOf(
+                    0.78f, 0f, 0f, 0f, 52f,
+                    0f, 0.78f, 0f, 0f, 52f,
+                    0f, 0f, 0.78f, 0f, 52f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+            brightMatrix.preConcat(satMatrix)
+
+            val bgPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = android.graphics.ColorMatrixColorFilter(brightMatrix)
+            }
+            val dstRect = android.graphics.Rect(0, 0, size, size)
+            canvas.drawBitmap(thumbAndroid, null, dstRect, bgPaint)
+
+            if (filledRegions.isNotEmpty()) {
+                val shader = android.graphics.BitmapShader(
+                    thumbAndroid,
+                    android.graphics.Shader.TileMode.CLAMP,
+                    android.graphics.Shader.TileMode.CLAMP
+                )
+                val m = android.graphics.Matrix()
+                m.setScale(
+                    1000f / thumbAndroid.width.coerceAtLeast(1),
+                    1000f / thumbAndroid.height.coerceAtLeast(1)
+                )
+                shader.setLocalMatrix(m)
+                val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    style = android.graphics.Paint.Style.FILL_AND_STROKE
+                    strokeWidth = 0.9f
+                    this.shader = shader
+                }
+                val clipPath = android.graphics.Path().apply {
+                    fillType = android.graphics.Path.FillType.WINDING
+                    for (region in geometry.regions) {
+                        if (region.id !in filledRegions) continue
+                        for (coords in region.loops) {
+                            val ptCount = coords.size / 2
+                            if (ptCount < 3) continue
+                            moveTo(coords[0], coords[1])
+                            for (i in 1 until ptCount) {
+                                lineTo(coords[i * 2], coords[i * 2 + 1])
+                            }
+                            close()
+                        }
+                    }
+                }
+                canvas.save()
+                val scale = size / 1000f
+                canvas.scale(scale, scale)
+                canvas.drawPath(clipPath, fillPaint)
+                canvas.restore()
+            }
+
+            val result = out.asImageBitmap()
+            synchronized(inProgressPreviewCache) {
+                inProgressPreviewCache.put(cacheKey, result)
+            }
+            result
         }
     }
 

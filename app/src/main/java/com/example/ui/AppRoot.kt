@@ -67,6 +67,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.auth.isFirebaseAvailable
 import com.example.auth.signOutUser
 import com.example.data.LocalGuestAtelierDataSource
 import com.example.data.SessionPersistenceManager
@@ -112,10 +113,13 @@ fun PintaNumAppRoot() {
     val updateManager = remember(context) { AppUpdateManager(context) }
     val updateState by updateManager.state.collectAsStateWithLifecycle()
 
+    val firebaseReady = remember(context) { isFirebaseAvailable(context) }
     var showUpdateSettings by remember { mutableStateOf(false) }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var currentUser by remember {
+        mutableStateOf(if (firebaseReady) Firebase.auth.currentUser else null)
+    }
     var isGuestTestMode by remember {
-        mutableStateOf(Firebase.auth.currentUser == null && sessionPersistence.isGuestModeSaved())
+        mutableStateOf(currentUser == null && sessionPersistence.isGuestModeSaved())
     }
 
     // Silent background update check on startup — never blocks or slows down UI
@@ -134,16 +138,18 @@ fun PintaNumAppRoot() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-            if (auth.currentUser != null) {
-                isGuestTestMode = false
-                sessionPersistence.setGuestModeSaved(false)
+    if (firebaseReady) {
+        DisposableEffect(Unit) {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+                if (auth.currentUser != null) {
+                    isGuestTestMode = false
+                    sessionPersistence.setGuestModeSaved(false)
+                }
             }
+            Firebase.auth.addAuthStateListener(listener)
+            onDispose { Firebase.auth.removeAuthStateListener(listener) }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     val hasTopUpdateBanner = updateState is UpdateUiState.Downloading ||
@@ -208,7 +214,9 @@ fun PintaNumAppRoot() {
 
                 else -> {
                     AuthScreen(
-                        onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                        onAuthSuccess = {
+                            currentUser = if (firebaseReady) Firebase.auth.currentUser else null
+                        },
                         onEnterGuestMode = {
                             sessionPersistence.setGuestModeSaved(true)
                             isGuestTestMode = true
@@ -412,6 +420,7 @@ private fun AuthenticatedAtelierShell(
                             onSignedOut()
                         } else {
                             signOutUser(
+                                context = context,
                                 credentialManager = credentialManager,
                                 scope = scope,
                                 onSignOutComplete = onSignedOut

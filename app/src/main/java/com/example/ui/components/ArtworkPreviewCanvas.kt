@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,19 +21,15 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import com.example.data.artworks.PbnAssetLoader
 import com.example.model.Artwork
 import com.example.model.ArtworkGeometry
-import android.util.Log
 import kotlinx.coroutines.CancellationException
-import kotlin.math.roundToInt
 
 private val SoftDesaturatedPreviewFilter: ColorFilter by lazy {
     val m = ColorMatrix().apply { setToSaturation(0.12f) }
@@ -51,7 +48,7 @@ private val SoftDesaturatedPreviewFilter: ColorFilter by lazy {
 enum class PreviewRenderMode {
     /** Full vibrant Full-HD artwork (completed gallery cards & hero previews) */
     FULL_COLOR,
-    /** Happy Color gallery card: full vibrant HD when unstarted/completed, live HD region reveal when in progress */
+    /** Happy Color gallery card: full vibrant HD when unstarted/completed, live cached HD region reveal when in progress */
     PROGRESS_TINTED,
     /** Pure monochrome sketch preview */
     LINE_ART
@@ -65,14 +62,26 @@ fun ArtworkPreviewCanvas(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val filledCount = filledRegions.size
+    val isInProgress = mode == PreviewRenderMode.PROGRESS_TINTED &&
+        filledCount > 0 &&
+        filledCount < artwork.totalRegions
+
     var thumbBitmap by remember(artwork.drawableResId) {
         mutableStateOf(PbnAssetLoader.getCachedThumbnail(artwork.drawableResId))
     }
 
-    val needsGeometry = (mode == PreviewRenderMode.LINE_ART) ||
-        (mode == PreviewRenderMode.PROGRESS_TINTED &&
-            filledRegions.isNotEmpty() &&
-            filledRegions.size < artwork.totalRegions)
+    var inProgressBitmap by remember(artwork.id, filledCount, isInProgress) {
+        mutableStateOf(
+            if (isInProgress) {
+                PbnAssetLoader.getCachedInProgressPreview(artwork.id, filledCount)
+            } else {
+                null
+            }
+        )
+    }
+
+    val needsGeometry = (mode == PreviewRenderMode.LINE_ART) || (isInProgress && inProgressBitmap == null)
 
     var geometry by remember(artwork.id) {
         mutableStateOf<ArtworkGeometry?>(PbnAssetLoader.getCachedGeometry(artwork.id))
@@ -102,19 +111,21 @@ fun ArtworkPreviewCanvas(
         }
     }
 
-    val softDesaturatedFilter = SoftDesaturatedPreviewFilter
-
-    val filledPath = remember(geometry, filledRegions, needsGeometry) {
-        if (!needsGeometry || geometry == null || filledRegions.isEmpty()) {
-            null
-        } else {
-            Path().apply {
-                fillType = PathFillType.NonZero
-                for (region in geometry!!.regions) {
-                    if (region.id in filledRegions) {
-                        region.appendTo(this)
-                    }
-                }
+    LaunchedEffect(artwork.id, filledCount, isInProgress, thumbBitmap, geometry) {
+        val bmp = thumbBitmap
+        val geom = geometry
+        if (isInProgress && inProgressBitmap == null && bmp != null && geom != null) {
+            try {
+                inProgressBitmap = PbnAssetLoader.renderInProgressPreview(
+                    artworkId = artwork.id,
+                    thumbAndroid = bmp.asAndroidBitmap(),
+                    geometry = geom,
+                    filledRegions = filledRegions
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("ArtworkPreviewCanvas", "Falha ao compor prévia ${artwork.id}", e)
             }
         }
     }
@@ -138,72 +149,54 @@ fun ArtworkPreviewCanvas(
             .background(Color(0xFFF6F2EE))
     ) {
         val bmp = thumbBitmap
-        if (bmp != null) {
-            when {
-                mode == PreviewRenderMode.FULL_COLOR ||
-                    (mode == PreviewRenderMode.PROGRESS_TINTED &&
-                        (filledRegions.isEmpty() || filledRegions.size >= artwork.totalRegions)) -> {
-                    Image(
-                        bitmap = bmp,
-                        contentDescription = artwork.title,
-                        contentScale = ContentScale.Crop,
-                        filterQuality = FilterQuality.High,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-
-                mode == PreviewRenderMode.PROGRESS_TINTED -> {
-                    // In-progress Happy Color card: soft sketch base + vibrant Full-HD painted regions!
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val w = size.width.roundToInt().coerceAtLeast(1)
-                        val h = size.height.roundToInt().coerceAtLeast(1)
-                        drawImage(
-                            image = bmp,
-                            dstOffset = IntOffset.Zero,
-                            dstSize = IntSize(w, h),
-                            colorFilter = softDesaturatedFilter,
-                            filterQuality = FilterQuality.High
+        when {
+            mode == PreviewRenderMode.LINE_ART && outlinePath != null -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(Color(0xFFFAF7F4))
+                    val sx = size.width / 1000f
+                    val sy = size.height / 1000f
+                    withTransform({
+                        scale(scaleX = sx, scaleY = sy, pivot = Offset.Zero)
+                    }) {
+                        drawPath(
+                            path = outlinePath,
+                            color = Color(0xFF4A4054).copy(alpha = 0.55f),
+                            style = Stroke(width = 2.0f)
                         )
-                        val clip = filledPath
-                        if (clip != null) {
-                            val sx = size.width / 1000f
-                            val sy = size.height / 1000f
-                            withTransform({
-                                scale(scaleX = sx, scaleY = sy, pivot = Offset.Zero)
-                            }) {
-                                clipPath(clip) {
-                                    drawImage(
-                                        image = bmp,
-                                        dstOffset = IntOffset.Zero,
-                                        dstSize = IntSize(1000, 1000),
-                                        filterQuality = FilterQuality.High
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
+            }
 
-                else -> {
-                    // LINE_ART mode
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawRect(Color(0xFFFAF7F4))
-                        val lines = outlinePath
-                        if (lines != null) {
-                            val sx = size.width / 1000f
-                            val sy = size.height / 1000f
-                            withTransform({
-                                scale(scaleX = sx, scaleY = sy, pivot = Offset.Zero)
-                            }) {
-                                drawPath(
-                                    path = lines,
-                                    color = Color(0xFF4A4054).copy(alpha = 0.55f),
-                                    style = Stroke(width = 2.0f)
-                                )
-                            }
-                        }
-                    }
-                }
+            isInProgress && inProgressBitmap != null -> {
+                Image(
+                    bitmap = inProgressBitmap!!,
+                    contentDescription = artwork.title,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Medium,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            isInProgress && bmp != null -> {
+                // Soft desaturated sketch shown immediately with zero path overhead while preview renders off-thread
+                Image(
+                    bitmap = bmp,
+                    contentDescription = artwork.title,
+                    contentScale = ContentScale.Crop,
+                    colorFilter = SoftDesaturatedPreviewFilter,
+                    filterQuality = FilterQuality.Low,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            bmp != null -> {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = artwork.title,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Medium,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }

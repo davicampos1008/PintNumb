@@ -107,7 +107,7 @@ fun ExploreScreen(
         modifier = modifier.fillMaxSize()
     ) {
         // Featured Cinema & Fairytale Collection Banner
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item(span = { GridItemSpan(maxLineSpan) }, contentType = { "featured_banner" }) {
             FeaturedCinemaBanner(
                 onExploreCinema = { onSelectCategory(ArtworkCategory.CINEMA) }
             )
@@ -115,13 +115,13 @@ fun ExploreScreen(
 
         // Daily Chest Prompt Pill (shown prominently when available!)
         if (canClaimDaily) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = { "daily_callout" }) {
                 DailyBonusCallout(onClick = onOpenRewards)
             }
         }
 
         // Category Filter Row (Animais, Mandalas, Paisagens, Cinema & Séries)
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item(span = { GridItemSpan(maxLineSpan) }, contentType = { "category_strip" }) {
             CategoryFilterStrip(
                 selectedCategory = filterState.selectedCategory,
                 onSelectCategory = onSelectCategory
@@ -130,7 +130,7 @@ fun ExploreScreen(
 
         // Sub-themes for Cinema & Séries (Mundo Bruxo, Lobo & Mistério, Contos Clássicos, Animações)
         if (filterState.selectedCategory == ArtworkCategory.CINEMA) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = { "subtheme_strip" }) {
                 CinemaSubThemeStrip(
                     selectedSubTheme = filterState.selectedSubTheme,
                     onSelectSubTheme = onSelectSubTheme
@@ -139,7 +139,7 @@ fun ExploreScreen(
         }
 
         // Difficulty Filter Row (Todas, Fácil, Médio, Difícil)
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item(span = { GridItemSpan(maxLineSpan) }, contentType = { "difficulty_strip" }) {
             DifficultyFilterRow(
                 selectedDifficulty = filterState.selectedDifficulty,
                 onSelectDifficulty = onSelectDifficulty
@@ -147,7 +147,7 @@ fun ExploreScreen(
         }
 
         if (artworks.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = { "empty_state" }) {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -183,7 +183,11 @@ fun ExploreScreen(
                 }
             }
         } else {
-            items(artworks, key = { it.id }) { artwork ->
+            items(
+                items = artworks,
+                key = { it.id },
+                contentType = { "artwork_card" }
+            ) { artwork ->
                 val isUnlocked = artwork.unlockCost <= 0 || artwork.id in profile.unlockedArtworkIds
                 val filled = optimisticFills[artwork.id] ?: progressMap[artwork.id]?.filledSet ?: emptySet()
                 val isCompleted = progressMap[artwork.id]?.completed == true || filled.size >= artwork.totalRegions
@@ -483,7 +487,8 @@ fun ArtworkGalleryCard(
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -523,7 +528,6 @@ fun ArtworkGalleryCard(
                     Surface(
                         shape = CircleShape,
                         color = EmeraldMint,
-                        shadowElevation = 3.dp,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(10.dp)
@@ -548,8 +552,7 @@ fun ArtworkGalleryCard(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                            shadowElevation = 4.dp
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),

@@ -28,10 +28,10 @@ class PintaNumCatalogIntegrityTest {
     }
 
     @Test
-    fun all68Artworks_haveValidPbn2BinaryAssetsMatchingCatalogStats() {
+    fun all123Artworks_haveValidPbn2BinaryAssetsMatchingCatalogStats() {
         val pbnDir = resolveAssetsPbnDir()
         val artworks = ArtworkCatalog.allArtworks
-        assertEquals("Catalog must contain 68 artworks", 68, artworks.size)
+        assertEquals("Catalog must contain 123 artworks", 123, artworks.size)
 
         val uniqueIds = artworks.map { it.id }.toSet()
         assertEquals("Artwork IDs must be unique", artworks.size, uniqueIds.size)

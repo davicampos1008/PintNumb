@@ -9,12 +9,12 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -30,6 +30,32 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+/**
+ * Checks safely whether FirebaseApp is initialized (via google-services.json).
+ * Prevents crashes if an APK was built without google-services.json configured yet.
+ */
+fun isFirebaseAvailable(context: Context): Boolean = runCatching {
+    val appCtx = context.applicationContext
+    FirebaseApp.getApps(appCtx).isNotEmpty() || FirebaseApp.initializeApp(appCtx) != null
+}.getOrDefault(false)
+
+/**
+ * Resolves `default_web_client_id` dynamically at runtime so compilation never fails
+ * if `app/google-services.json` is excluded from a remote Git build environment.
+ */
+@Suppress("DiscouragedApi")
+private fun resolveDefaultWebClientId(context: Context): String? {
+    val resId = context.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        context.packageName
+    )
+    if (resId == 0) return null
+    return runCatching { context.getString(resId) }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() }
+}
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -37,6 +63,10 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
+    if (!isFirebaseAvailable(context)) {
+        onUnauthenticated()
+        return
+    }
     if (Firebase.auth.currentUser != null) {
         onAuthSuccess()
         return
@@ -45,9 +75,7 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = resolveDefaultWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -87,14 +115,16 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
+    if (!isFirebaseAvailable(context)) {
+        onAuthError("Login Google indisponível neste build (adicione o secret GOOGLE_SERVICES_JSON no GitHub ou use o Modo Teste).")
+        return
+    }
     val activity = context.findActivity() ?: run {
         onAuthError("Não foi possível abrir o login do Google neste contexto.")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Configuração do login do Google ausente (default_web_client_id).")
+    val clientId = resolveDefaultWebClientId(context) ?: run {
+        onAuthError("Configuração do login do Google ausente neste build. Use o Modo Teste ou configure GOOGLE_SERVICES_JSON no GitHub.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -126,6 +156,7 @@ fun onGoogleSignInClicked(
 }
 
 fun signOutUser(
+    context: Context,
     credentialManager: CredentialManager,
     scope: CoroutineScope,
     onSignOutComplete: () -> Unit = {}
@@ -137,7 +168,9 @@ fun signOutUser(
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                if (isFirebaseAvailable(context)) {
+                    runCatching { Firebase.auth.signOut() }
+                }
                 onSignOutComplete()
             }
         }

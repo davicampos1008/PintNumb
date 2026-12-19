@@ -19,8 +19,8 @@ enum class Difficulty(
     val subtitle: String
 ) {
     EASY("Fácil", 50, 2, "18–28 cores • Espaços amplos"),
-    MEDIUM("Médio", 100, 3, "50–80 cores • Sombras e detalhes"),
-    HARD("Difícil", 180, 5, "100–165 cores • Máximo detalhe")
+    MEDIUM("Médio", 100, 3, "70–140 cores • Cada tom tem sua área"),
+    HARD("Difícil", 180, 5, "120–235 cores • Máximo detalhe tonal")
 }
 
 data class Vec2(val x: Float, val y: Float)
@@ -66,13 +66,51 @@ data class PaintRegion(
 }
 
 /**
+ * Pure-Kotlin 8x8 spatial bucket index for O(1) hit-testing and viewport label culling
+ * across 1,000+ region Hard artworks.
+ */
+class SpatialRegionGrid(private val regions: List<PaintRegion>) {
+    private val gridDim = 8
+    private val cellSize = 1000f / gridDim
+    private val buckets: Array<IntArray>
+
+    init {
+        val tmp = Array(gridDim * gridDim) { ArrayList<Int>(16) }
+        for (idx in regions.indices) {
+            val r = regions[idx]
+            val x0 = (r.minX / cellSize).toInt().coerceIn(0, gridDim - 1)
+            val x1 = (r.maxX / cellSize).toInt().coerceIn(0, gridDim - 1)
+            val y0 = (r.minY / cellSize).toInt().coerceIn(0, gridDim - 1)
+            val y1 = (r.maxY / cellSize).toInt().coerceIn(0, gridDim - 1)
+            for (cy in y0..y1) {
+                val rowBase = cy * gridDim
+                for (cx in x0..x1) {
+                    tmp[rowBase + cx].add(idx)
+                }
+            }
+        }
+        buckets = Array(gridDim * gridDim) { i -> tmp[i].toIntArray() }
+    }
+
+    fun candidateIndicesAt(x: Float, y: Float): IntArray {
+        val cx = (x / cellSize).toInt().coerceIn(0, gridDim - 1)
+        val cy = (y / cellSize).toInt().coerceIn(0, gridDim - 1)
+        return buckets[cy * gridDim + cx]
+    }
+}
+
+/**
  * Loaded vector geometry + palette for an artwork (parsed from assets/pbn/<id>.pbn).
  */
 data class ArtworkGeometry(
     val artworkId: String,
     val palette: List<PaletteColor>,
     val regions: List<PaintRegion>
-)
+) {
+    val spatialGrid: SpatialRegionGrid by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        SpatialRegionGrid(regions)
+    }
+}
 
 /**
  * Lightweight catalog descriptor for a Full-HD illustrated paint-by-number artwork.

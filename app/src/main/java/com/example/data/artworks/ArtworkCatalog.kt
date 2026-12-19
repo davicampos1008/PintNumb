@@ -136,8 +136,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_amazon_warrior_1797506300391,
-            colorCount = 78,
-            totalRegions = 291,
+            colorCount = 140,
+            totalRegions = 550,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -148,8 +148,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_blood_wolf_1797505265820,
-            colorCount = 64,
-            totalRegions = 303,
+            colorCount = 140,
+            totalRegions = 550,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -160,8 +160,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_sorting_hat_1797505297271,
-            colorCount = 66,
-            totalRegions = 288,
+            colorCount = 140,
+            totalRegions = 549,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -172,8 +172,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_enchanted_rose_1797505299365,
-            colorCount = 71,
-            totalRegions = 295,
+            colorCount = 140,
+            totalRegions = 550,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -184,8 +184,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_star_robot_1797505324153,
-            colorCount = 78,
-            totalRegions = 320,
+            colorCount = 140,
+            totalRegions = 550,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -196,8 +196,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_monarch_butterfly_1797505372035,
-            colorCount = 54,
-            totalRegions = 232
+            colorCount = 140,
+            totalRegions = 549
         ),
         Artwork(
             id = "mandala_solar_eclipse",
@@ -207,8 +207,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_solar_mandala,
-            colorCount = 28,
-            totalRegions = 306
+            colorCount = 140,
+            totalRegions = 547
         ),
         Artwork(
             id = "landscape_fuji_blossom",
@@ -218,8 +218,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_fuji_blossom_1797505419433,
-            colorCount = 55,
-            totalRegions = 263
+            colorCount = 140,
+            totalRegions = 550
         ),
         Artwork(
             id = "hero_panther_throne",
@@ -229,8 +229,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 0,
             drawableResId = R.drawable.art_panther_throne_1797506361482,
-            colorCount = 145,
-            totalRegions = 639,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -241,8 +241,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 0,
             drawableResId = R.drawable.art_magic_express_1797505445677,
-            colorCount = 162,
-            totalRegions = 636,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -253,8 +253,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 0,
             drawableResId = R.drawable.art_enchanted_casita_1797506484940,
-            colorCount = 150,
-            totalRegions = 591,
+            colorCount = 235,
+            totalRegions = 1087,
             inspirationTag = SUB_FAIRYTALE
         ),
 
@@ -291,8 +291,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 70,
             drawableResId = R.drawable.art_emerald_ring_1797506300475,
-            colorCount = 66,
-            totalRegions = 308,
+            colorCount = 140,
+            totalRegions = 550,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -303,8 +303,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 75,
             drawableResId = R.drawable.art_storm_hammer_1797506331732,
-            colorCount = 71,
-            totalRegions = 308,
+            colorCount = 140,
+            totalRegions = 533,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -315,8 +315,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 80,
             drawableResId = R.drawable.art_ocean_trident_1797506386757,
-            colorCount = 59,
-            totalRegions = 291,
+            colorCount = 140,
+            totalRegions = 549,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -327,8 +327,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 110,
             drawableResId = R.drawable.art_cosmos_gems_1797506331486,
-            colorCount = 125,
-            totalRegions = 667,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -339,8 +339,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 120,
             drawableResId = R.drawable.art_sky_guardian_1797506331410,
-            colorCount = 144,
-            totalRegions = 652,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -351,8 +351,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 130,
             drawableResId = R.drawable.art_mystic_portal_1797506362362,
-            colorCount = 129,
-            totalRegions = 656,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_HEROES
         ),
 
@@ -389,8 +389,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 70,
             drawableResId = R.drawable.art_potion_shop_1797506390858,
-            colorCount = 67,
-            totalRegions = 294,
+            colorCount = 140,
+            totalRegions = 550,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -401,8 +401,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 80,
             drawableResId = R.drawable.art_patronus_stag_1797506389578,
-            colorCount = 49,
-            totalRegions = 270,
+            colorCount = 140,
+            totalRegions = 550,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -413,8 +413,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 85,
             drawableResId = R.drawable.art_wand_alley_1797506409267,
-            colorCount = 62,
-            totalRegions = 283,
+            colorCount = 140,
+            totalRegions = 550,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -425,8 +425,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 110,
             drawableResId = R.drawable.art_wizard_castle_1797505321859,
-            colorCount = 121,
-            totalRegions = 616,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -437,8 +437,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 125,
             drawableResId = R.drawable.art_great_hall_1797506413042,
-            colorCount = 123,
-            totalRegions = 614,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -449,8 +449,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 135,
             drawableResId = R.drawable.art_phoenix_library_1797506409544,
-            colorCount = 96,
-            totalRegions = 635,
+            colorCount = 235,
+            totalRegions = 1080,
             inspirationTag = SUB_MAGIC
         ),
 
@@ -487,8 +487,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 70,
             drawableResId = R.drawable.art_wolf_amber_eyes_1797506439240,
-            colorCount = 31,
-            totalRegions = 300,
+            colorCount = 70,
+            totalRegions = 504,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -499,8 +499,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 80,
             drawableResId = R.drawable.art_wolf_forest_trail_1797506438616,
-            colorCount = 61,
-            totalRegions = 310,
+            colorCount = 140,
+            totalRegions = 545,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -511,8 +511,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 115,
             drawableResId = R.drawable.art_blue_wolf_1797505298053,
-            colorCount = 137,
-            totalRegions = 666,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -523,8 +523,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 120,
             drawableResId = R.drawable.art_wolf_eclipse_1797506458295,
-            colorCount = 112,
-            totalRegions = 641,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -535,8 +535,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 125,
             drawableResId = R.drawable.art_wolf_hunter_1797506459809,
-            colorCount = 123,
-            totalRegions = 630,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -547,8 +547,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 140,
             drawableResId = R.drawable.art_kitsune_flame_1797506459325,
-            colorCount = 158,
-            totalRegions = 658,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_WOLVES
         ),
 
@@ -585,8 +585,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 70,
             drawableResId = R.drawable.art_lantern_castle_1797505268331,
-            colorCount = 72,
-            totalRegions = 293,
+            colorCount = 140,
+            totalRegions = 550,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -597,8 +597,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 75,
             drawableResId = R.drawable.art_arabian_carpet_1797505446512,
-            colorCount = 72,
-            totalRegions = 316,
+            colorCount = 140,
+            totalRegions = 549,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -609,8 +609,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 85,
             drawableResId = R.drawable.art_island_voyager_1797506510131,
-            colorCount = 71,
-            totalRegions = 293,
+            colorCount = 140,
+            totalRegions = 526,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -621,8 +621,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 110,
             drawableResId = R.drawable.art_savanna_kingdom_1797505416685,
-            colorCount = 119,
-            totalRegions = 663,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -633,8 +633,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 125,
             drawableResId = R.drawable.art_ice_palace_1797505419435,
-            colorCount = 137,
-            totalRegions = 676,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -645,8 +645,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 140,
             drawableResId = R.drawable.art_wonderland_tea_1797506487323,
-            colorCount = 144,
-            totalRegions = 610,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_FAIRYTALE
         ),
 
@@ -695,8 +695,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 75,
             drawableResId = R.drawable.art_paris_chef_1797506511578,
-            colorCount = 70,
-            totalRegions = 309,
+            colorCount = 140,
+            totalRegions = 550,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -707,8 +707,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 80,
             drawableResId = R.drawable.art_race_car_1797506566121,
-            colorCount = 67,
-            totalRegions = 304,
+            colorCount = 140,
+            totalRegions = 541,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -719,8 +719,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 120,
             drawableResId = R.drawable.art_marigold_guitar_1797505345092,
-            colorCount = 143,
-            totalRegions = 567,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -731,8 +731,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 130,
             drawableResId = R.drawable.art_emotion_orbs_1797506566405,
-            colorCount = 139,
-            totalRegions = 671,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -743,8 +743,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 135,
             drawableResId = R.drawable.art_italian_coast_1797506566485,
-            colorCount = 143,
-            totalRegions = 603,
+            colorCount = 235,
+            totalRegions = 1099,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -755,8 +755,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 145,
             drawableResId = R.drawable.art_highland_bear_1797506568201,
-            colorCount = 144,
-            totalRegions = 652,
+            colorCount = 235,
+            totalRegions = 1100,
             inspirationTag = SUB_ANIMATION
         ),
 
@@ -791,8 +791,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 115,
             drawableResId = R.drawable.art_starlight_whale_1797505371698,
-            colorCount = 131,
-            totalRegions = 643
+            colorCount = 235,
+            totalRegions = 1100
         ),
         Artwork(
             id = "mandala_sakura_zen",
@@ -802,8 +802,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 65,
             drawableResId = R.drawable.art_sakura_mandala,
-            colorCount = 35,
-            totalRegions = 341
+            colorCount = 136,
+            totalRegions = 548
         ),
         Artwork(
             id = "mandala_peacock_royal",
@@ -813,8 +813,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 110,
             drawableResId = R.drawable.art_peacock_mandala_1797505373070,
-            colorCount = 100,
-            totalRegions = 624
+            colorCount = 235,
+            totalRegions = 1100
         ),
         Artwork(
             id = "mandala_cosmic_prism",
@@ -824,8 +824,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 125,
             drawableResId = R.drawable.art_cosmic_mandala,
-            colorCount = 65,
-            totalRegions = 740
+            colorCount = 235,
+            totalRegions = 1100
         ),
         Artwork(
             id = "landscape_aurora_cabin",
@@ -835,8 +835,639 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 120,
             drawableResId = R.drawable.art_aurora_cabin_1797505447370,
-            colorCount = 134,
-            totalRegions = 633
+            colorCount = 235,
+            totalRegions = 1100
+        ),
+
+        // ==================== NOVA COLEÇÃO FULL HD EXPANDIDA (123 TELAS) ====================,
+        Artwork(
+            id = "hero_emerald_archer",
+            title = "Arqueiro da Torre",
+            subtitle = "Atirador esmeralda vigiando a cidade iluminada ao crepúsculo",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.EASY,
+            unlockCost = 50,
+            drawableResId = R.drawable.art_emerald_archers_watch,
+            colorCount = 28,
+            totalRegions = 118,
+            inspirationTag = SUB_HEROES
+        ),
+        Artwork(
+            id = "hero_iron_workshop",
+            title = "Oficina da Armadura",
+            subtitle = "Laboratório high-tech com reatores brilhantes e hologramas",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 80,
+            drawableResId = R.drawable.art_iron_workshop,
+            colorCount = 140,
+            totalRegions = 550,
+            inspirationTag = SUB_HEROES
+        ),
+        Artwork(
+            id = "hero_gotham_rooftop",
+            title = "Vigília na Torre Gótica",
+            subtitle = "Capa esvoaçante sobre gárgulas sob chuva iluminada",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 85,
+            drawableResId = R.drawable.art_gotham_rooftop,
+            colorCount = 140,
+            totalRegions = 550,
+            inspirationTag = SUB_HEROES
+        ),
+        Artwork(
+            id = "hero_cyber_speed",
+            title = "Circuito Supersônico",
+            subtitle = "Raios néon azuis e dourados rasgando a arena futurista",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 90,
+            drawableResId = R.drawable.art_cyber_speed_arena,
+            colorCount = 140,
+            totalRegions = 550,
+            inspirationTag = SUB_HEROES
+        ),
+        Artwork(
+            id = "hero_scarlet_nexus",
+            title = "Magia do Caos Escarlate",
+            subtitle = "Runas rubi flutuantes moldando a realidade estelar",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.HARD,
+            unlockCost = 130,
+            drawableResId = R.drawable.art_scarlet_nexus_magic,
+            colorCount = 235,
+            totalRegions = 1100,
+            inspirationTag = SUB_HEROES
+        ),
+        Artwork(
+            id = "hero_mirror_dimension",
+            title = "Dimensão Espelhada",
+            subtitle = "Torres geométricas dobrando o céu em cristais místicos",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.HARD,
+            unlockCost = 145,
+            drawableResId = R.drawable.art_mirror_dimension_bridge,
+            colorCount = 235,
+            totalRegions = 1100,
+            inspirationTag = SUB_HEROES
+        ),
+        Artwork(
+            id = "magic_herbology_greenhouse",
+            title = "Estufa de Herbologia",
+            subtitle = "Plantas mágicas luminosas sob o teto de vidro antigo",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.EASY,
+            unlockCost = 50,
+            drawableResId = R.drawable.art_hogwarts_greenhouse,
+            colorCount = 28,
+            totalRegions = 119,
+            inspirationTag = SUB_MAGIC
+        ),
+        Artwork(
+            id = "magic_marauder_oak",
+            title = "Carvalho dos Marotos",
+            subtitle = "Grande árvore mística com mapa brilhante e cervo ao luar",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 80,
+            drawableResId = R.drawable.art_marauder_stag_oak,
+            colorCount = 137,
+            totalRegions = 550,
+            inspirationTag = SUB_MAGIC
+        ),
+        Artwork(
+            id = "magic_quidditch_arena",
+            title = "Arena da Taça Mágica",
+            subtitle = "Estandartes escarlate e dourado prontos para a partida",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 85,
+            drawableResId = R.drawable.art_quidditch_cup_tent,
+            colorCount = 140,
+            totalRegions = 550,
+            inspirationTag = SUB_MAGIC
+        ),
+        Artwork(
+            id = "magic_forbidden_treehouse",
+            title = "Refúgio da Floresta Proibida",
+            subtitle = "Cabana acolhedora com lanternas entre raízes gigantes",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.HARD,
+            unlockCost = 125,
+            drawableResId = R.drawable.art_forbidden_treehouse,
+            colorCount = 235,
+            totalRegions = 1098,
+            inspirationTag = SUB_MAGIC
+        ),
+        Artwork(
+            id = "magic_astronomy_tower",
+            title = "Torre de Astronomia",
+            subtitle = "Planetário dourado de latão sob constelações brilhantes",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.HARD,
+            unlockCost = 140,
+            drawableResId = R.drawable.art_astronomy_tower_orrery,
+            colorCount = 235,
+            totalRegions = 1100,
+            inspirationTag = SUB_MAGIC
+        ),
+        Artwork(
+            id = "wolf_school_corridor",
+            title = "Corredor da Meia-Noite",
+            subtitle = "Armários escolares envoltos em névoa e olhares intensos",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.EASY,
+            unlockCost = 50,
+            drawableResId = R.drawable.art_werewolf_locker_hall,
+            colorCount = 20,
+            totalRegions = 119,
+            inspirationTag = SUB_WOLVES
+        ),
+        Artwork(
+            id = "wolf_banshee_lake",
+            title = "Lago da Banshee",
+            subtitle = "Reflexo prateado e névoa violeta sobre as águas calmas",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 80,
+            drawableResId = R.drawable.art_banshee_moon_lake,
+            colorCount = 138,
+            totalRegions = 550,
+            inspirationTag = SUB_WOLVES
+        ),
+        Artwork(
+            id = "wolf_triskelion_shrine",
+            title = "Santuário do Triskelion",
+            subtitle = "Símbolo ancestral esculpido em pedra coberto por musgo",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 85,
+            drawableResId = R.drawable.art_triskelion_forest_shrine,
+            colorCount = 83,
+            totalRegions = 550,
+            inspirationTag = SUB_WOLVES
+        ),
+        Artwork(
+            id = "wolf_silver_ridge",
+            title = "Penhasco da Alcateia",
+            subtitle = "Lobos guardiões observando o vale iluminado pela lua",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.HARD,
+            unlockCost = 125,
+            drawableResId = R.drawable.art_silver_pack_ridge,
+            colorCount = 235,
+            totalRegions = 1088,
+            inspirationTag = SUB_WOLVES
+        ),
+        Artwork(
+            id = "wolf_nemeton_sanctuary",
+            title = "Raízes do Nemeton",
+            subtitle = "Árvore sagrada brilhando com energia sobrenatural azulada",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.HARD,
+            unlockCost = 140,
+            drawableResId = R.drawable.art_pack_sanctuary_vault,
+            colorCount = 235,
+            totalRegions = 1100,
+            inspirationTag = SUB_WOLVES
+        ),
+        Artwork(
+            id = "disney_bayou_lanterns",
+            title = "Barco no Pântano Iluminado",
+            subtitle = "Passeio entre ciprestes e vaga-lumes dourados à noite",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.EASY,
+            unlockCost = 50,
+            drawableResId = R.drawable.art_disney_bayou_boat,
+            colorCount = 28,
+            totalRegions = 120,
+            inspirationTag = SUB_FAIRYTALE
+        ),
+        Artwork(
+            id = "disney_floating_lanterns",
+            title = "Noite das Lanternas",
+            subtitle = "Milhares de lanternas brilhantes subindo sobre o lago",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 85,
+            drawableResId = R.drawable.art_disney_floating_lanterns,
+            colorCount = 140,
+            totalRegions = 550,
+            inspirationTag = SUB_FAIRYTALE
+        ),
+        Artwork(
+            id = "disney_pumpkin_carriage",
+            title = "Carruagem da Meia-Noite",
+            subtitle = "Carruagem dourada encantada diante do palácio real",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.HARD,
+            unlockCost = 130,
+            drawableResId = R.drawable.art_disney_pumpkin_carriage,
+            colorCount = 235,
+            totalRegions = 1100,
+            inspirationTag = SUB_FAIRYTALE
+        ),
+        Artwork(
+            id = "disney_coral_palace",
+            title = "Palácio de Coral Real",
+            subtitle = "Castelo subaquático cintilante com torres de pérola",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.HARD,
+            unlockCost = 140,
+            drawableResId = R.drawable.art_disney_coral_palace,
+            colorCount = 235,
+            totalRegions = 1100,
+            inspirationTag = SUB_FAIRYTALE
+        ),
+        Artwork(
+            id = "pixar_balloon_sky",
+            title = "Céu dos Mil Balões",
+            subtitle = "Balões coloridos subindo entre nuvens macias ao sol",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.EASY,
+            unlockCost = 50,
+            drawableResId = R.drawable.art_pixar_balloon_sky,
+            colorCount = 28,
+            totalRegions = 120,
+            inspirationTag = SUB_ANIMATION
+        ),
+        Artwork(
+            id = "pixar_jazz_cat",
+            title = "Clube de Jazz Estelar",
+            subtitle = "Gatinho músico sob luzes néon e notas musicais douradas",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 80,
+            drawableResId = R.drawable.art_pixar_jazz_cat,
+            colorCount = 140,
+            totalRegions = 550,
+            inspirationTag = SUB_ANIMATION
+        ),
+        Artwork(
+            id = "pixar_coral_submarine",
+            title = "Submarino dos Corais",
+            subtitle = "Explorando cavernas marinhas bioluminescentes vibrantes",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 90,
+            drawableResId = R.drawable.art_pixar_coral_submarine,
+            colorCount = 140,
+            totalRegions = 547,
+            inspirationTag = SUB_ANIMATION
+        ),
+        Artwork(
+            id = "pixar_floating_bakery",
+            title = "Padaria dos Sonhos",
+            subtitle = "Doceria mágica cheia de croissants dourados e luz acolhedora",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.HARD,
+            unlockCost = 135,
+            drawableResId = R.drawable.art_pixar_floating_bakery,
+            colorCount = 235,
+            totalRegions = 1100,
+            inspirationTag = SUB_ANIMATION
+        ),
+        Artwork(
+            id = "animal_red_panda",
+            title = "Panda-Vermelho Curioso",
+            subtitle = "Panda-vermelho descansando em galho de bambu florido",
+            category = ArtworkCategory.ANIMALS,
+            difficulty = Difficulty.EASY,
+            unlockCost = 40,
+            drawableResId = R.drawable.art_red_panda,
+            colorCount = 28,
+            totalRegions = 120
+        ),
+        Artwork(
+            id = "animal_golden_retriever",
+            title = "Cachorrinho no Jardim",
+            subtitle = "Filhote alegre entre girassóis e borboletas ao sol",
+            category = ArtworkCategory.ANIMALS,
+            difficulty = Difficulty.EASY,
+            unlockCost = 45,
+            drawableResId = R.drawable.art_golden_retriever_garden,
+            colorCount = 28,
+            totalRegions = 120
+        ),
+        Artwork(
+            id = "animal_toucan_jungle",
+            title = "Tucano Tropical",
+            subtitle = "Tucano vibrante entre folhagens e orquídeas da mata",
+            category = ArtworkCategory.ANIMALS,
+            difficulty = Difficulty.EASY,
+            unlockCost = 50,
+            drawableResId = R.drawable.art_toucan_jungle,
+            colorCount = 28,
+            totalRegions = 120
+        ),
+        Artwork(
+            id = "animal_hummingbird_hibiscus",
+            title = "Beija-Flor e Hibisco",
+            subtitle = "Beija-flor cintilante colhendo néctar sob raios dourados",
+            category = ArtworkCategory.ANIMALS,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 70,
+            drawableResId = R.drawable.art_hummingbird_hibiscus,
+            colorCount = 140,
+            totalRegions = 550
+        ),
+        Artwork(
+            id = "animal_coral_sea_turtle",
+            title = "Tartaruga do Recife",
+            subtitle = "Tartaruga marinha nadando entre anêmonas coloridas",
+            category = ArtworkCategory.ANIMALS,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 75,
+            drawableResId = R.drawable.art_coral_sea_turtle,
+            colorCount = 140,
+            totalRegions = 550
+        ),
+        Artwork(
+            id = "animal_arctic_fox_aurora",
+            title = "Raposa do Ártico",
+            subtitle = "Raposa branca contemplando a aurora boreal na neve",
+            category = ArtworkCategory.ANIMALS,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 80,
+            drawableResId = R.drawable.art_arctic_fox_aurora,
+            colorCount = 140,
+            totalRegions = 516
+        ),
+        Artwork(
+            id = "animal_koi_pond",
+            title = "Carpa no Lago Zen",
+            subtitle = "Carpas coloridas nadando sob vitórias-régias e libélulas",
+            category = ArtworkCategory.ANIMALS,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 85,
+            drawableResId = R.drawable.art_koi_dragonfly_pond,
+            colorCount = 140,
+            totalRegions = 550
+        ),
+        Artwork(
+            id = "animal_snow_leopard",
+            title = "Leopardo das Neves",
+            subtitle = "Felino majestoso sobre rochas nevadas ao entardecer",
+            category = ArtworkCategory.ANIMALS,
+            difficulty = Difficulty.HARD,
+            unlockCost = 115,
+            drawableResId = R.drawable.art_snow_leopard,
+            colorCount = 235,
+            totalRegions = 1100
+        ),
+        Artwork(
+            id = "animal_golden_stag",
+            title = "Cervo Dourado da Mata",
+            subtitle = "Cervo imponente em clareira iluminada por raios solares",
+            category = ArtworkCategory.ANIMALS,
+            difficulty = Difficulty.HARD,
+            unlockCost = 120,
+            drawableResId = R.drawable.art_golden_stag_meadow,
+            colorCount = 235,
+            totalRegions = 1100
+        ),
+        Artwork(
+            id = "animal_scarlet_macaw",
+            title = "Arara-Vermelha na Copa",
+            subtitle = "Arara colorida abrindo as asas na floresta tropical",
+            category = ArtworkCategory.ANIMALS,
+            difficulty = Difficulty.HARD,
+            unlockCost = 130,
+            drawableResId = R.drawable.art_scarlet_macaw_canopy,
+            colorCount = 235,
+            totalRegions = 1100
+        ),
+        Artwork(
+            id = "animal_emerald_peacock",
+            title = "Pavão do Jardim Real",
+            subtitle = "Pavão de cauda aberta entre fontes e flores exóticas",
+            category = ArtworkCategory.ANIMALS,
+            difficulty = Difficulty.HARD,
+            unlockCost = 140,
+            drawableResId = R.drawable.art_emerald_peacock_garden,
+            colorCount = 235,
+            totalRegions = 1100
+        ),
+        Artwork(
+            id = "mandala_butterfly_garden",
+            title = "Mandala das Borboletas",
+            subtitle = "Asas simétricas em tons suaves e filigrana floral",
+            category = ArtworkCategory.MANDALAS,
+            difficulty = Difficulty.EASY,
+            unlockCost = 40,
+            drawableResId = R.drawable.art_butterfly_mandala,
+            colorCount = 28,
+            totalRegions = 120
+        ),
+        Artwork(
+            id = "mandala_sunflower_gold",
+            title = "Mandala Girassol Solar",
+            subtitle = "Pétalas radiantes amarelo-ouro e folhas esmeralda",
+            category = ArtworkCategory.MANDALAS,
+            difficulty = Difficulty.EASY,
+            unlockCost = 45,
+            drawableResId = R.drawable.art_sunflower_mandala,
+            colorCount = 17,
+            totalRegions = 120
+        ),
+        Artwork(
+            id = "mandala_ocean_pearls",
+            title = "Mandala Conchas do Mar",
+            subtitle = "Estrelas-do-mar, conchas e ondas turquesa em espiral",
+            category = ArtworkCategory.MANDALAS,
+            difficulty = Difficulty.EASY,
+            unlockCost = 50,
+            drawableResId = R.drawable.art_ocean_mandala,
+            colorCount = 22,
+            totalRegions = 120
+        ),
+        Artwork(
+            id = "mandala_celtic_emerald",
+            title = "Mandala Nó Celta",
+            subtitle = "Entrelaçados esmeralda e dourado em geometria sagrada",
+            category = ArtworkCategory.MANDALAS,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 70,
+            drawableResId = R.drawable.art_celtic_mandala,
+            colorCount = 140,
+            totalRegions = 550
+        ),
+        Artwork(
+            id = "mandala_tulip_vitral",
+            title = "Mandala Vitral de Tulipas",
+            subtitle = "Vitral primaveril com tulipas coral, lilás e rubi",
+            category = ArtworkCategory.MANDALAS,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 75,
+            drawableResId = R.drawable.art_tulip_stained_mandala,
+            colorCount = 140,
+            totalRegions = 550
+        ),
+        Artwork(
+            id = "mandala_moon_wolf",
+            title = "Mandala Lobo Lunar",
+            subtitle = "Rosácea celestial prateada e índigo sob a lua cheia",
+            category = ArtworkCategory.MANDALAS,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 85,
+            drawableResId = R.drawable.art_moon_wolf_mandala,
+            colorCount = 140,
+            totalRegions = 550
+        ),
+        Artwork(
+            id = "mandala_gemstone_crown",
+            title = "Mandala Joias Reais",
+            subtitle = "Facetas de safira, ametista e esmeralda cintilantes",
+            category = ArtworkCategory.MANDALAS,
+            difficulty = Difficulty.HARD,
+            unlockCost = 115,
+            drawableResId = R.drawable.art_gemstone_mandala,
+            colorCount = 235,
+            totalRegions = 1100
+        ),
+        Artwork(
+            id = "mandala_rose_mosaic",
+            title = "Mandala Mosaico de Rosas",
+            subtitle = "Rosácea intrincada com centenas de pétalas em degradê",
+            category = ArtworkCategory.MANDALAS,
+            difficulty = Difficulty.HARD,
+            unlockCost = 125,
+            drawableResId = R.drawable.art_rose_mosaic_mandala,
+            colorCount = 235,
+            totalRegions = 1097
+        ),
+        Artwork(
+            id = "mandala_jade_dragon",
+            title = "Mandala Dragão de Jade",
+            subtitle = "Escamas esmeralda e nuvens orientais em simetria perfeita",
+            category = ArtworkCategory.MANDALAS,
+            difficulty = Difficulty.HARD,
+            unlockCost = 140,
+            drawableResId = R.drawable.art_jade_dragon_mandala,
+            colorCount = 235,
+            totalRegions = 1090
+        ),
+        Artwork(
+            id = "landscape_venice_canal",
+            title = "Canais de Veneza",
+            subtitle = "Gôndolas navegando sob pontes floridas ao entardecer",
+            category = ArtworkCategory.LANDSCAPES,
+            difficulty = Difficulty.EASY,
+            unlockCost = 40,
+            drawableResId = R.drawable.art_venice_canal,
+            colorCount = 28,
+            totalRegions = 120
+        ),
+        Artwork(
+            id = "landscape_lavender_windmill",
+            title = "Moinho da Lavanda",
+            subtitle = "Moinho histórico entre campos roxos e céu dourado",
+            category = ArtworkCategory.LANDSCAPES,
+            difficulty = Difficulty.EASY,
+            unlockCost = 45,
+            drawableResId = R.drawable.art_lavender_windmill,
+            colorCount = 28,
+            totalRegions = 117
+        ),
+        Artwork(
+            id = "landscape_santorini_sunset",
+            title = "Pôr do Sol em Santorini",
+            subtitle = "Cúpulas azuis e casas brancas frente ao mar Egeu",
+            category = ArtworkCategory.LANDSCAPES,
+            difficulty = Difficulty.EASY,
+            unlockCost = 50,
+            drawableResId = R.drawable.art_santorini_sunset,
+            colorCount = 28,
+            totalRegions = 119
+        ),
+        Artwork(
+            id = "landscape_balloon_valley",
+            title = "Vale dos Balões",
+            subtitle = "Balões coloridos flutuando sobre cânions ao amanhecer",
+            category = ArtworkCategory.LANDSCAPES,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 70,
+            drawableResId = R.drawable.art_balloon_valley,
+            colorCount = 140,
+            totalRegions = 550
+        ),
+        Artwork(
+            id = "landscape_autumn_lighthouse",
+            title = "Farol de Outono",
+            subtitle = "Farol clássico nas rochas entre árvores avermelhadas",
+            category = ArtworkCategory.LANDSCAPES,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 75,
+            drawableResId = R.drawable.art_autumn_lighthouse,
+            colorCount = 140,
+            totalRegions = 550
+        ),
+        Artwork(
+            id = "landscape_cherry_tea_garden",
+            title = "Jardim das Cerejeiras",
+            subtitle = "Casa de chá cercada por pétalas e ponte vermelha",
+            category = ArtworkCategory.LANDSCAPES,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 80,
+            drawableResId = R.drawable.art_cherry_tea_garden,
+            colorCount = 140,
+            totalRegions = 550
+        ),
+        Artwork(
+            id = "landscape_lavender_cottage_hill",
+            title = "Chalé na Colina",
+            subtitle = "Casinha campestre envolta em flores silvestres e riacho",
+            category = ArtworkCategory.LANDSCAPES,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 85,
+            drawableResId = R.drawable.art_lavender_cottage_hill,
+            colorCount = 140,
+            totalRegions = 549
+        ),
+        Artwork(
+            id = "landscape_alpine_lake_train",
+            title = "Trem dos Alpes",
+            subtitle = "Trem panorâmico cruzando o viaduto diante dos picos nevados",
+            category = ArtworkCategory.LANDSCAPES,
+            difficulty = Difficulty.HARD,
+            unlockCost = 115,
+            drawableResId = R.drawable.art_alpine_lake_train,
+            colorCount = 235,
+            totalRegions = 1100
+        ),
+        Artwork(
+            id = "landscape_desert_canyon_stars",
+            title = "Via Láctea no Cânion",
+            subtitle = "Céu estrelado refletido no rio entre rochas imponentes",
+            category = ArtworkCategory.LANDSCAPES,
+            difficulty = Difficulty.HARD,
+            unlockCost = 125,
+            drawableResId = R.drawable.art_desert_canyon_stars,
+            colorCount = 235,
+            totalRegions = 1095
+        ),
+        Artwork(
+            id = "landscape_enchanted_waterfall",
+            title = "Cascata Esmeralda",
+            subtitle = "Cachoeira cristalina rodeada por flores e arco-íris suave",
+            category = ArtworkCategory.LANDSCAPES,
+            difficulty = Difficulty.HARD,
+            unlockCost = 130,
+            drawableResId = R.drawable.art_enchanted_waterfall_meadow,
+            colorCount = 235,
+            totalRegions = 1100
+        ),
+        Artwork(
+            id = "landscape_amalfi_terrace",
+            title = "Terraço de Limoeiros",
+            subtitle = "Varanda mediterrânea florida com vista para o mar azul",
+            category = ArtworkCategory.LANDSCAPES,
+            difficulty = Difficulty.HARD,
+            unlockCost = 135,
+            drawableResId = R.drawable.art_amalfi_lemon_terrace,
+            colorCount = 235,
+            totalRegions = 1100
         )
     )
 

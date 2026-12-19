@@ -110,6 +110,24 @@ jobs:
             echo "build_type=debug" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Restore Firebase google-services.json if provided
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [[ -f "app/google-services.json" ]]; then
+            echo "app/google-services.json já está presente no repositório."
+          elif [[ -n "$GOOGLE_SERVICES_JSON_BASE64" ]]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+            echo "app/google-services.json restaurado via secret GOOGLE_SERVICES_JSON_BASE64."
+          elif [[ -n "$GOOGLE_SERVICES_JSON" ]]; then
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "app/google-services.json restaurado via secret GOOGLE_SERVICES_JSON."
+          else
+            echo "::warning::app/google-services.json não encontrado. O APK será compilado com suporte completo ao Modo Teste local; adicione o secret GOOGLE_SERVICES_JSON no GitHub para habilitar Login Google e nuvem."
+          fi
+
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
 

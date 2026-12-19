@@ -167,7 +167,11 @@ fun MyWorksScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(displayed, key = { it.first.id }) { (artwork, filled, isCompleted) ->
+                items(
+                    items = displayed,
+                    key = { it.first.id },
+                    contentType = { "artwork_card" }
+                ) { (artwork, filled, isCompleted) ->
                     ArtworkGalleryCard(
                         artwork = artwork,
                         filledRegions = filled,
