@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -26,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,6 +51,8 @@ import com.example.update.AppReleaseInfo
 import com.example.update.UpdateUiState
 import java.util.Locale
 
+private val ConflictAmber = Color(0xFF9A5B13)
+
 /**
  * Slim, unobtrusive top bar shown during background APK download or once ready to install.
  * Leaves the entire app below 100% interactive while downloading!
@@ -58,6 +62,7 @@ fun UpdateTopBanner(
     state: UpdateUiState,
     onCancelDownload: () -> Unit,
     onInstallNow: () -> Unit,
+    onResolveSigningConflict: () -> Unit,
     onRetryDownload: (AppReleaseInfo) -> Unit,
     onDismissMessage: () -> Unit,
     modifier: Modifier = Modifier
@@ -154,8 +159,9 @@ fun UpdateTopBanner(
             }
 
             is UpdateUiState.ReadyToInstall -> {
+                val isConflict = state.hasSigningConflict
                 Surface(
-                    color = EmeraldMint,
+                    color = if (isConflict) ConflictAmber else EmeraldMint,
                     contentColor = Color.White,
                     shadowElevation = 4.dp,
                     modifier = Modifier
@@ -166,19 +172,23 @@ fun UpdateTopBanner(
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                            .padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.SystemUpdate,
+                            imageVector = if (isConflict) Icons.Rounded.WarningAmber else Icons.Rounded.SystemUpdate,
                             contentDescription = null,
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Versão v${state.release.versionName} pronta!",
+                                text = if (isConflict) {
+                                    "Conflito de pacote em v${state.release.versionName}"
+                                } else {
+                                    "Versão v${state.release.versionName} pronta!"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -186,10 +196,10 @@ fun UpdateTopBanner(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (state.needsUnknownSourcesPermission) {
-                                    "Permita instalar atualizações e toque para atualizar"
-                                } else {
-                                    "Atualiza mantendo seu login e progresso salvos"
+                                text = when {
+                                    isConflict -> "Assinatura diferente da instalada. Toque para resolver"
+                                    state.needsUnknownSourcesPermission -> "Permita instalar atualizações e toque para atualizar"
+                                    else -> "Atualiza mantendo seu login e progresso salvos"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White.copy(alpha = 0.92f),
@@ -198,16 +208,16 @@ fun UpdateTopBanner(
                             )
                         }
                         Button(
-                            onClick = onInstallNow,
+                            onClick = if (isConflict) onResolveSigningConflict else onInstallNow,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.White,
-                                contentColor = Color(0xFF135C46)
+                                contentColor = if (isConflict) ConflictAmber else Color(0xFF135C46)
                             ),
                             shape = RoundedCornerShape(999.dp),
                             modifier = Modifier.testTag("update_install_now_button")
                         ) {
                             Text(
-                                text = "Atualizar",
+                                text = if (isConflict) "Resolver" else "Atualizar",
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -297,6 +307,7 @@ fun UpdateTopBanner(
 @Composable
 fun UpdateAvailableDialog(
     release: AppReleaseInfo,
+    hasSigningConflict: Boolean = false,
     onAcceptDownload: () -> Unit,
     onDecline: () -> Unit
 ) {
@@ -339,11 +350,25 @@ fun UpdateAvailableDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Text(
-                    text = "O download acontece em segundo plano sem travar sua pintura, e a atualização mantém seu login e progresso salvos.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (hasSigningConflict) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ConflictAmber.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = "Aviso: a versão instalada no aparelho usa outra chave de assinatura. Ao concluir o download, vamos guiar a reinstalação única para evitar conflito.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ConflictAmber,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "O download acontece em segundo plano sem travar sua pintura, e a atualização mantém seu login e progresso salvos.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         },
         confirmButton = {
@@ -352,7 +377,7 @@ fun UpdateAvailableDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = CoralRose),
                 modifier = Modifier.testTag("update_accept_download_button")
             ) {
-                Text("Baixar agora")
+                Text("Atualizar")
             }
         },
         dismissButton = {
@@ -360,7 +385,94 @@ fun UpdateAvailableDialog(
                 onClick = onDecline,
                 modifier = Modifier.testTag("update_decline_button")
             ) {
-                Text("Agora não")
+                Text("Dispensar")
+            }
+        }
+    )
+}
+
+@Composable
+fun SigningConflictDialog(
+    state: UpdateUiState.ReadyToInstall,
+    onOpenInBrowser: () -> Unit,
+    onUninstallOldApp: () -> Unit,
+    onTryInstallAnyway: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = ConflictAmber,
+                modifier = Modifier.size(30.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "Conflito com pacote instalado",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "O Android bloqueia sobrescrever o app porque a versão instalada agora usa uma assinatura digital diferente desta atualização v${state.release.versionName}.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (state.installedCertShort.isNotBlank() && state.updateCertShort.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text(
+                            text = "Instalado: ${state.installedCertShort}\nAtualização: ${state.updateCertShort}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Para resolver de vez (apenas nesta troca): baixe o APK pelo navegador (para não perder o arquivo ao desinstalar), confirme seu login Google na nuvem, desinstale esta versão antiga e instale o novo APK. Todas as próximas atualizações vão sobrescrever normalmente.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = onOpenInBrowser,
+                    colors = ButtonDefaults.buttonColors(containerColor = CoralRose),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("conflict_open_browser_button")
+                ) {
+                    Text("1. Baixar APK no navegador")
+                }
+                OutlinedButton(
+                    onClick = onUninstallOldApp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("conflict_uninstall_button")
+                ) {
+                    Text("2. Desinstalar versão antiga")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onTryInstallAnyway,
+                modifier = Modifier.testTag("conflict_try_install_button")
+            ) {
+                Text("Tentar instalar")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("conflict_dismiss_button")
+            ) {
+                Text("Fechar")
             }
         }
     )
@@ -394,7 +506,7 @@ fun UpdateSettingsDialog(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "O app verifica novas versões publicadas nas Releases do seu repositório GitHub.",
+                    text = "O sensor silencioso verifica a cada 5 segundos se há uma nova atualização disponível no repositório GitHub.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

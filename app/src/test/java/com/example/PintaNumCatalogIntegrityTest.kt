@@ -147,5 +147,17 @@ class PintaNumCatalogIntegrityTest {
         assertTrue(AppUpdateManager.isRemoteNewer(remoteCode = 0, remoteVersionName = "v1.2.0", localCode = 1, localVersionName = "1.1.9"))
         assertFalse(AppUpdateManager.isRemoteNewer(remoteCode = 0, remoteVersionName = "1.0.0", localCode = 1, localVersionName = "1.0.0"))
         assertTrue(AppUpdateManager.compareSemVer("1.0.10", "1.0.9") > 0)
+
+        // Unique tagged APK filenames avoid cross-release cache collisions
+        assertEquals("pintanum_v1005_v1.0.5.apk", AppUpdateManager.apkFileName(1005, "v1.0.5"))
+        assertEquals("pintanum_v0_v2.0_beta.apk", AppUpdateManager.apkFileName(0, "v2.0/beta"))
+
+        // Signing certificate matching detects mismatched keystores while normalizing colons/case
+        val certA = "43:51:02:5E:ED:4A:79:23:86:AD:D4:A8:03:A2:05:16:2C:CB:95:6E:99:D9:24:DC:C6:82:11:4F:5A:11:9C:F8"
+        val certANormalized = "4351025eed4a792386add4a803a205162ccb956e99d924dcc682114f5a119cf8"
+        val certB = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        assertFalse(AppUpdateManager.hasCertificateMismatch(setOf(certA), setOf(certANormalized)))
+        assertTrue(AppUpdateManager.hasCertificateMismatch(setOf(certA), setOf(certB)))
+        assertFalse(AppUpdateManager.hasCertificateMismatch(emptySet(), setOf(certANormalized)))
     }
 }

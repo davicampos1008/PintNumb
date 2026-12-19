@@ -91,6 +91,7 @@ import com.example.ui.theme.CoralRose
 import com.example.ui.theme.EmeraldMint
 import com.example.ui.theme.MarigoldGold
 import com.example.ui.theme.RoyalAmethyst
+import com.example.ui.update.SigningConflictDialog
 import com.example.ui.update.UpdateAvailableDialog
 import com.example.ui.update.UpdateSettingsDialog
 import com.example.ui.update.UpdateTopBanner
@@ -124,6 +125,8 @@ fun PintaNumAppRoot() {
 
     val firebaseReady = remember(context) { isFirebaseAvailable(context) }
     var showUpdateSettings by remember { mutableStateOf(false) }
+    var dismissedConflictTag by remember { mutableStateOf<String?>(null) }
+    var showConflictDialogManual by remember { mutableStateOf(false) }
     var skipAutoSignIn by remember { mutableStateOf(false) }
     var currentUser by remember {
         mutableStateOf(if (firebaseReady) Firebase.auth.currentUser else null)
@@ -132,20 +135,24 @@ fun PintaNumAppRoot() {
         mutableStateOf(currentUser == null && sessionPersistence.isGuestModeSaved())
     }
 
-    // Silent background update check on startup — never blocks or slows down UI
-    LaunchedEffect(Unit) {
-        updateManager.checkForUpdates(manual = false)
-    }
-
-    // Refresh install permission state when returning from Android Settings
-    DisposableEffect(lifecycleOwner) {
+    // Lifecycle-driven 5-second silent update sensor (active only while app is in foreground)
+    DisposableEffect(lifecycleOwner, updateManager) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                updateManager.refreshInstallPermissionState()
+            when (event) {
+                Lifecycle.Event.ON_START -> updateManager.startUpdateSensor()
+                Lifecycle.Event.ON_RESUME -> updateManager.refreshInstallPermissionState()
+                Lifecycle.Event.ON_STOP -> updateManager.stopUpdateSensor()
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            updateManager.startUpdateSensor()
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            updateManager.stopUpdateSensor()
+        }
     }
 
     if (firebaseReady) {
@@ -177,6 +184,7 @@ fun PintaNumAppRoot() {
             state = updateState,
             onCancelDownload = { updateManager.cancelDownload() },
             onInstallNow = { updateManager.triggerInstall(context) },
+            onResolveSigningConflict = { showConflictDialogManual = true },
             onRetryDownload = { release -> updateManager.startBackgroundDownload(release) },
             onDismissMessage = { updateManager.clearStatusMessage() }
         )
@@ -256,8 +264,31 @@ fun PintaNumAppRoot() {
     if (availableState != null) {
         UpdateAvailableDialog(
             release = availableState.release,
+            hasSigningConflict = availableState.hasSigningConflict,
             onAcceptDownload = { updateManager.startBackgroundDownload(availableState.release) },
             onDecline = { updateManager.dismissUpdatePrompt() }
+        )
+    }
+
+    // Signing conflict resolution dialog (if installed APK signature differs from downloaded release)
+    val readyState = updateState as? UpdateUiState.ReadyToInstall
+    if (readyState != null &&
+        readyState.hasSigningConflict &&
+        (showConflictDialogManual || dismissedConflictTag != readyState.release.tagName)
+    ) {
+        SigningConflictDialog(
+            state = readyState,
+            onOpenInBrowser = { updateManager.openReleaseApkInBrowser(context, readyState.release) },
+            onUninstallOldApp = { updateManager.requestUninstallCurrentApp(context) },
+            onTryInstallAnyway = {
+                showConflictDialogManual = false
+                dismissedConflictTag = readyState.release.tagName
+                updateManager.triggerInstall(context)
+            },
+            onDismiss = {
+                showConflictDialogManual = false
+                dismissedConflictTag = readyState.release.tagName
+            }
         )
     }
 
