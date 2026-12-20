@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AtelierDataSource
+import com.example.data.OfflineInterfaceCache
 import com.example.data.SessionPersistenceManager
 import com.example.data.artworks.ArtworkCatalog
 import com.example.data.firebase.ArtworkProgressDoc
@@ -59,7 +60,8 @@ class AtelierViewModel(
     private val repository: AtelierDataSource,
     private val currentUserId: String,
     private val initialDisplayName: String,
-    private val sessionPersistence: SessionPersistenceManager? = null
+    private val sessionPersistence: SessionPersistenceManager? = null,
+    private val offlineInterfaceCache: OfflineInterfaceCache? = null
 ) : ViewModel() {
 
     private val _filterState = MutableStateFlow(FilterState())
@@ -71,6 +73,18 @@ class AtelierViewModel(
     )
     val optimisticFills: StateFlow<Map<String, Set<Int>>> = _optimisticFills.asStateFlow()
 
+    private val _interfaceConfig = MutableStateFlow(
+        offlineInterfaceCache?.loadInterfaceConfig() ?: com.example.data.CachedInterfaceConfig()
+    )
+    val interfaceConfig: StateFlow<com.example.data.CachedInterfaceConfig> = _interfaceConfig.asStateFlow()
+
+    private val _isUsingOfflineSnapshot = MutableStateFlow(false)
+    val isUsingOfflineSnapshot: StateFlow<Boolean> = _isUsingOfflineSnapshot.asStateFlow()
+
+    private val _localProfileOverlay = MutableStateFlow<UserProfileDoc?>(
+        offlineInterfaceCache?.loadCachedProfile(currentUserId)
+    )
+
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
@@ -81,19 +95,45 @@ class AtelierViewModel(
     private val saveJobs = mutableMapOf<String, Job>()
     private val dirtyArtworks = mutableMapOf<String, Pair<Artwork, Set<Int>>>()
 
+    private fun defaultFallbackProfile(): UserProfileDoc =
+        _localProfileOverlay.value ?: offlineInterfaceCache?.loadCachedProfile(currentUserId) ?: UserProfileDoc(
+            id = currentUserId,
+            userId = currentUserId,
+            displayName = initialDisplayName.ifBlank { "Artista" }
+        )
+
+    private fun initialCachedUiState(): AtelierUiState {
+        val cachedProfile = offlineInterfaceCache?.loadCachedProfile(currentUserId)
+        val cachedProgress = offlineInterfaceCache?.loadCachedProgressMap(currentUserId).orEmpty()
+        return if (cachedProfile != null) {
+            AtelierUiState.Ready(profile = cachedProfile, progressMap = cachedProgress)
+        } else {
+            AtelierUiState.Loading
+        }
+    }
+
     val uiState: StateFlow<AtelierUiState> = syncAttempt.flatMapLatest {
         combine(
             repository.observeUserProfile(currentUserId),
-            repository.observeAllArtworkProgress(currentUserId)
-        ) { profile, progressMap ->
-            val resolvedProfile = profile ?: UserProfileDoc(
-                id = currentUserId,
-                userId = currentUserId,
-                displayName = initialDisplayName.ifBlank { "Artista" }
-            )
+            repository.observeAllArtworkProgress(currentUserId),
+            _localProfileOverlay
+        ) { profile, progressMap, localOverride ->
+            val resolvedProfile = profile ?: localOverride ?: defaultFallbackProfile()
+            if (profile != null) {
+                _isUsingOfflineSnapshot.value = false
+                offlineInterfaceCache?.saveCachedProfile(currentUserId, profile)
+            }
+            if (progressMap.isNotEmpty()) {
+                offlineInterfaceCache?.saveCachedProgressMap(currentUserId, progressMap)
+            }
+            val effectiveProgress = if (progressMap.isEmpty()) {
+                offlineInterfaceCache?.loadCachedProgressMap(currentUserId).orEmpty()
+            } else {
+                progressMap
+            }
             AtelierUiState.Ready(
                 profile = resolvedProfile,
-                progressMap = progressMap
+                progressMap = effectiveProgress
             ) as AtelierUiState
         }
             .catch { error ->
@@ -102,25 +142,51 @@ class AtelierViewModel(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val rootError = firestoreError ?: error
-                Log.w(TAG, "Erro ao observar dados do ateliê", rootError)
-                emit(AtelierUiState.Error(mapSyncErrorMessage(firestoreError, rootError)))
+                Log.w(TAG, "Erro ao observar dados do ateliê; usando cache offline", rootError)
+                val cachedProfile = offlineInterfaceCache?.loadCachedProfile(currentUserId)
+                val isHardAuthError = firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                    firestoreError?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED
+                if (!isHardAuthError || cachedProfile != null) {
+                    _isUsingOfflineSnapshot.value = true
+                    val fallbackProfile = cachedProfile ?: defaultFallbackProfile()
+                    val fallbackProgress = offlineInterfaceCache?.loadCachedProgressMap(currentUserId).orEmpty()
+                    emit(
+                        AtelierUiState.Ready(
+                            profile = fallbackProfile,
+                            progressMap = fallbackProgress
+                        )
+                    )
+                } else {
+                    emit(AtelierUiState.Error(mapSyncErrorMessage(firestoreError, rootError)))
+                }
             }
     }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = AtelierUiState.Loading
+            initialValue = initialCachedUiState()
         )
 
     init {
         viewModelScope.launch {
             repository.ensureProfileExists(initialDisplayName).onFailure { err ->
-                Log.w(TAG, "Falha ao inicializar perfil", err)
+                Log.w(TAG, "Falha ao inicializar perfil na nuvem (modo offline ativo)", err)
+                _isUsingOfflineSnapshot.value = true
+            }
+        }
+    }
+
+    fun refreshOfflineInterfaceWhenOnline(repoSlugOverride: String? = null) {
+        viewModelScope.launch {
+            val updated = offlineInterfaceCache?.syncOnlineInterfaceIfConnected(repoSlugOverride)
+            if (updated != null) {
+                _interfaceConfig.value = updated
             }
         }
     }
 
     fun retrySync() {
+        _isUsingOfflineSnapshot.value = false
         syncAttempt.update { it + 1 }
         viewModelScope.launch {
             repository.ensureProfileExists(initialDisplayName).onFailure { err ->
@@ -240,6 +306,13 @@ class AtelierViewModel(
         }
     }
 
+    private fun updateLocalProfileMirror(transform: (UserProfileDoc) -> UserProfileDoc) {
+        val current = (uiState.value as? AtelierUiState.Ready)?.profile ?: defaultFallbackProfile()
+        val updated = transform(current)
+        _localProfileOverlay.value = updated
+        offlineInterfaceCache?.saveCachedProfile(currentUserId, updated)
+    }
+
     private suspend fun persistArtworkSnapshot(
         artwork: Artwork,
         updatedFilled: Set<Int>,
@@ -248,32 +321,69 @@ class AtelierViewModel(
         dirtyArtworks.remove(artwork.id)
         val latestReady = uiState.value as? AtelierUiState.Ready ?: return
         val docExists = latestReady.progressMap.containsKey(artwork.id)
+
+        // Always update cached progress map locally so offline launches show latest completion & %
+        if (offlineInterfaceCache != null) {
+            val updatedDoc = ArtworkProgressDoc(
+                id = artwork.id,
+                userId = currentUserId,
+                artworkId = artwork.id,
+                filledRegionIds = updatedFilled.sorted().map { it.toLong() },
+                totalRegions = artwork.totalRegions.toLong(),
+                status = if (justCompleted) ArtworkProgressDoc.STATUS_COMPLETED else ArtworkProgressDoc.STATUS_IN_PROGRESS,
+                rewardClaimed = justCompleted
+            )
+            offlineInterfaceCache.saveCachedProgressMap(
+                currentUserId,
+                latestReady.progressMap + (artwork.id to updatedDoc)
+            )
+        }
+
         val result = repository.saveArtworkProgress(
             artworkId = artwork.id,
             filledRegions = updatedFilled,
             totalRegions = artwork.totalRegions,
             existingDocExists = docExists
         )
-        result.onFailure {
-            _toastMessage.value = "Progresso salvo no aparelho; sincronizará ao reconectar."
-        }
-        if (justCompleted && result.isSuccess) {
-            val rewardRes = repository.awardCompletionReward(
-                profile = latestReady.profile,
-                artworkId = artwork.id,
-                rewardCoins = artwork.rewardCoins,
-                rewardHints = artwork.rewardHints
-            )
-            rewardRes.onSuccess { grantedNewReward ->
+
+        if (justCompleted) {
+            if (result.isSuccess) {
+                val rewardRes = repository.awardCompletionReward(
+                    profile = latestReady.profile,
+                    artworkId = artwork.id,
+                    rewardCoins = artwork.rewardCoins,
+                    rewardHints = artwork.rewardHints
+                )
+                rewardRes.onSuccess { grantedNewReward ->
+                    _completionEvent.value = RewardBannerEvent(
+                        title = "Obra Concluída!",
+                        subtitle = if (grantedNewReward) {
+                            "Você finalizou ${artwork.title} e ganhou recompensas!"
+                        } else {
+                            "Você pintou ${artwork.title} mais uma vez com perfeição!"
+                        },
+                        coinsEarned = if (grantedNewReward) artwork.rewardCoins else 0,
+                        hintsEarned = if (grantedNewReward) artwork.rewardHints else 0
+                    )
+                }
+            } else {
+                // Offline completion: celebrate & credit locally without losing progress
+                val alreadyClaimed = artwork.id in latestReady.profile.claimedRewardArtworkIds
+                if (!alreadyClaimed) {
+                    updateLocalProfileMirror { p ->
+                        p.copy(
+                            coins = (p.coins + artwork.rewardCoins).coerceAtMost(1_000_000L),
+                            hints = (p.hints + artwork.rewardHints).coerceAtMost(999L),
+                            completedCount = p.completedCount + 1L,
+                            claimedRewardArtworkIds = (p.claimedRewardArtworkIds + artwork.id).distinct()
+                        )
+                    }
+                }
                 _completionEvent.value = RewardBannerEvent(
                     title = "Obra Concluída!",
-                    subtitle = if (grantedNewReward) {
-                        "Você finalizou ${artwork.title} e ganhou recompensas!"
-                    } else {
-                        "Você pintou ${artwork.title} mais uma vez com perfeição!"
-                    },
-                    coinsEarned = if (grantedNewReward) artwork.rewardCoins else 0,
-                    hintsEarned = if (grantedNewReward) artwork.rewardHints else 0
+                    subtitle = "Salvo offline no aparelho! Sincronizará na nuvem quando houver internet.",
+                    coinsEarned = if (!alreadyClaimed) artwork.rewardCoins else 0,
+                    hintsEarned = if (!alreadyClaimed) artwork.rewardHints else 0
                 )
             }
         }
@@ -290,14 +400,32 @@ class AtelierViewModel(
             return
         }
         viewModelScope.launch {
-            repository.unlockArtwork(ready.profile, artwork.id, artwork.unlockCost)
-                .onSuccess {
-                    _toastMessage.value = "${artwork.title} desbloqueada! Boa pintura!"
-                    onUnlocked()
+            if (_isUsingOfflineSnapshot.value) {
+                updateLocalProfileMirror { p ->
+                    p.copy(
+                        coins = (p.coins - artwork.unlockCost).coerceAtLeast(0L),
+                        unlockedArtworkIds = (p.unlockedArtworkIds + artwork.id).distinct()
+                    )
                 }
-                .onFailure {
-                    _toastMessage.value = "Erro ao desbloquear a obra."
-                }
+                _toastMessage.value = "${artwork.title} desbloqueada offline! Baixando desenho..."
+                onUnlocked()
+            } else {
+                repository.unlockArtwork(ready.profile, artwork.id, artwork.unlockCost)
+                    .onSuccess {
+                        _toastMessage.value = "${artwork.title} desbloqueada! Boa pintura!"
+                        onUnlocked()
+                    }
+                    .onFailure {
+                        updateLocalProfileMirror { p ->
+                            p.copy(
+                                coins = (p.coins - artwork.unlockCost).coerceAtLeast(0L),
+                                unlockedArtworkIds = (p.unlockedArtworkIds + artwork.id).distinct()
+                            )
+                        }
+                        _toastMessage.value = "${artwork.title} desbloqueada no aparelho!"
+                        onUnlocked()
+                    }
+            }
         }
     }
 
@@ -316,7 +444,17 @@ class AtelierViewModel(
                     }
                 }
                 .onFailure {
-                    _toastMessage.value = "Não foi possível resgatar o baú agora."
+                    val nextStreak = if (ready.profile.dailyRewardDate == yesterdayDateKey()) ready.profile.streakDays + 1L else 1L
+                    val bonusCoins = 50 + ((nextStreak.toInt() - 1).coerceIn(0, 6) * 10)
+                    updateLocalProfileMirror { p ->
+                        p.copy(
+                            coins = (p.coins + bonusCoins).coerceAtMost(1_000_000L),
+                            hints = (p.hints + 2L).coerceAtMost(999L),
+                            dailyRewardDate = today,
+                            streakDays = nextStreak
+                        )
+                    }
+                    _toastMessage.value = "Baú resgatado no aparelho! +$bonusCoins moedas e +2 dicas"
                 }
         }
     }
@@ -328,10 +466,9 @@ class AtelierViewModel(
             return
         }
         onConsumed()
+        updateLocalProfileMirror { p -> p.copy(hints = (p.hints - 1L).coerceAtLeast(0L)) }
         viewModelScope.launch {
-            repository.consumeHint(ready.profile).onFailure {
-                _toastMessage.value = "Erro ao usar dica."
-            }
+            repository.consumeHint(ready.profile)
         }
     }
 
@@ -347,7 +484,13 @@ class AtelierViewModel(
                     _toastMessage.value = "+3 dicas adicionadas ao seu ateliê!"
                 }
                 .onFailure {
-                    _toastMessage.value = "Erro ao adquirir dicas."
+                    updateLocalProfileMirror { p ->
+                        p.copy(
+                            coins = (p.coins - HINT_PACK_COST).coerceAtLeast(0L),
+                            hints = (p.hints + 3L).coerceAtMost(999L)
+                        )
+                    }
+                    _toastMessage.value = "+3 dicas salvas no seu ateliê offline!"
                 }
         }
     }

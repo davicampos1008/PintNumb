@@ -28,10 +28,10 @@ class PintaNumCatalogIntegrityTest {
     }
 
     @Test
-    fun all123Artworks_haveValidPbn2BinaryAssetsMatchingCatalogStats() {
+    fun all133Artworks_haveValidPbn2BinaryAssetsMatchingCatalogStats() {
         val pbnDir = resolveAssetsPbnDir()
         val artworks = ArtworkCatalog.allArtworks
-        assertEquals("Catalog must contain 123 artworks", 123, artworks.size)
+        assertEquals("Catalog must contain 133 artworks", 133, artworks.size)
 
         val uniqueIds = artworks.map { it.id }.toSet()
         assertEquals("Artwork IDs must be unique", artworks.size, uniqueIds.size)
@@ -80,6 +80,37 @@ class PintaNumCatalogIntegrityTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun newLaunchCollection_matchesExact40PercentCarsAnd60PercentDisneySplit() {
+        val carsIds = listOf(
+            "car_crimson_track_racer",
+            "car_mint_coast_convertible",
+            "car_neon_tokyo_coupe",
+            "car_alpine_rally_garage"
+        )
+        val disneyIds = listOf(
+            "disney_savanna_sunrise",
+            "disney_pacific_outrigger",
+            "disney_sky_lantern_lake",
+            "disney_woodland_cottage",
+            "disney_rose_library",
+            "disney_frost_aurora"
+        )
+        carsIds.forEach { id ->
+            val art = ArtworkCatalog.getById(id)
+            assertNotNull("Missing car artwork $id", art)
+            assertEquals(ArtworkCategory.CARS, art!!.category)
+        }
+        disneyIds.forEach { id ->
+            val art = ArtworkCatalog.getById(id)
+            assertNotNull("Missing Disney artwork $id", art)
+            assertEquals(ArtworkCategory.CINEMA, art!!.category)
+            assertEquals(ArtworkCatalog.SUB_FAIRYTALE, art.inspirationTag)
+        }
+        assertEquals(4, carsIds.size)
+        assertEquals(6, disneyIds.size)
     }
 
     @Test

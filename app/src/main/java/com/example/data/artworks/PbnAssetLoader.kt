@@ -26,17 +26,26 @@ import java.util.zip.GZIPInputStream
  */
 object PbnAssetLoader {
 
-    // Bounded LRU cache for parsed geometries so browsing all 123+ works stays fast and bounded
-    private val geometryCache = object : LruCache<String, ArtworkGeometry>(12) {}
+    // Bounded LRU cache for parsed geometries so browsing all 133+ works stays fast and bounded
+    private val geometryCache = object : LruCache<String, ArtworkGeometry>(16) {}
 
-    // Cache up to 3 Full-HD 1024x1024 ARGB_8888 bitmaps (~12 MB max) for crisp canvas rendering
-    private val fullHdBitmapCache = object : LruCache<Int, ImageBitmap>(3) {}
+    // Cache up to 4 Full-HD 1024x1024 ARGB_8888 bitmaps (~16 MB max) for crisp canvas rendering
+    private val fullHdBitmapCache = object : LruCache<Int, ImageBitmap>(4) {}
 
-    // Cache up to 130 opaque 256x256 RGB_565 card thumbnails (~17 MB total) so all 123 artworks stay hot in RAM
-    private val thumbBitmapCache = object : LruCache<Int, ImageBitmap>(130) {}
+    // Cache up to 145 opaque 256x256 RGB_565 card thumbnails (~19 MB total) so all artworks stay hot in RAM
+    private val thumbBitmapCache = object : LruCache<Int, ImageBitmap>(145) {}
 
     // Cache pre-composited 256x256 in-progress thumbnails keyed by "artworkId:filledCount" so gallery scrolling stays 120fps
     private val inProgressPreviewCache = object : LruCache<String, ImageBitmap>(64) {}
+
+    fun offlinePackDir(context: Context, artworkId: String): java.io.File =
+        java.io.File(java.io.File(context.applicationContext.filesDir, "offline_artworks"), artworkId)
+
+    fun offlinePbnFile(context: Context, artworkId: String): java.io.File =
+        java.io.File(offlinePackDir(context, artworkId), "geometry.pbn")
+
+    fun offlineArtworkFile(context: Context, artworkId: String): java.io.File =
+        java.io.File(offlinePackDir(context, artworkId), "artwork.img")
 
     fun getCachedGeometry(artworkId: String): ArtworkGeometry? = synchronized(geometryCache) {
         geometryCache.get(artworkId)
@@ -68,22 +77,37 @@ object PbnAssetLoader {
         }
     }
 
-    suspend fun loadFullHdBitmap(context: Context, @DrawableRes resId: Int): ImageBitmap {
+    suspend fun loadFullHdBitmap(
+        context: Context,
+        @DrawableRes resId: Int,
+        artworkId: String? = null
+    ): ImageBitmap {
         getCachedFullHdBitmap(resId)?.let { return it }
         return withContext(Dispatchers.IO) {
             getCachedFullHdBitmap(resId)?.let { return@withContext it }
+            val appCtx = context.applicationContext
             val opts = BitmapFactory.Options().apply {
                 inScaled = false // Preserve exact 1024x1024 Full-HD resolution without density blow-up
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            val bmp = BitmapFactory.decodeResource(context.applicationContext.resources, resId, opts)
-                ?: throw IllegalStateException("Falha ao decodificar ilustração Full HD ($resId)")
+            val offlineFile = artworkId?.let { offlineArtworkFile(appCtx, it) }
+            val bmp = if (offlineFile != null && offlineFile.isFile && offlineFile.length() > 1024L) {
+                BitmapFactory.decodeFile(offlineFile.absolutePath, opts)
+                    ?: BitmapFactory.decodeResource(appCtx.resources, resId, opts)
+            } else {
+                BitmapFactory.decodeResource(appCtx.resources, resId, opts)
+            } ?: throw IllegalStateException("Falha ao decodificar ilustração Full HD ($resId)")
             val img = bmp.asImageBitmap()
             synchronized(fullHdBitmapCache) {
                 fullHdBitmapCache.put(resId, img)
             }
             img
         }
+    }
+
+    suspend fun prewarmArtwork(context: Context, artworkId: String, @DrawableRes resId: Int) {
+        loadGeometry(context, artworkId)
+        loadFullHdBitmap(context, resId, artworkId)
     }
 
     suspend fun loadThumbnailBitmap(context: Context, @DrawableRes resId: Int): ImageBitmap {
@@ -179,6 +203,10 @@ object PbnAssetLoader {
     }
 
     private fun openAssetStream(context: Context, artworkId: String): Pair<String, InputStream> {
+        val offlineFile = offlinePbnFile(context, artworkId)
+        if (offlineFile.isFile && offlineFile.length() > 16L) {
+            return offlineFile.absolutePath to java.io.FileInputStream(offlineFile)
+        }
         val primaryPath = "pbn/$artworkId.pbn"
         return try {
             primaryPath to context.assets.open(primaryPath)

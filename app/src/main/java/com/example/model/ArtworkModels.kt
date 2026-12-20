@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 
 enum class ArtworkCategory(val displayName: String) {
+    CARS("Carros"),
     ANIMALS("Animais"),
     MANDALAS("Mandalas"),
     LANDSCAPES("Paisagens"),

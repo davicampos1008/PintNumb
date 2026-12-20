@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.data.OfflinePackState
 import com.example.data.artworks.ArtworkCatalog
 import com.example.data.firebase.ArtworkProgressDoc
 import com.example.model.Artwork
@@ -50,6 +51,7 @@ import com.example.ui.theme.LocalAtelierColors
 fun MyWorksScreen(
     progressMap: Map<String, ArtworkProgressDoc>,
     optimisticFills: Map<String, Set<Int>>,
+    packStates: Map<String, OfflinePackState> = emptyMap(),
     onOpenArtwork: (Artwork) -> Unit,
     onGoExplore: () -> Unit,
     modifier: Modifier = Modifier
@@ -214,6 +216,7 @@ fun MyWorksScreen(
                             filledRegions = filled,
                             isUnlocked = true,
                             isCompleted = isCompleted,
+                            packState = packStates[artwork.id] ?: OfflinePackState.NotDownloaded,
                             onClick = { onOpenArtwork(artwork) }
                         )
                     }

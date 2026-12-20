@@ -409,7 +409,7 @@ private fun FeatureHighlightRow() {
         HighlightPill(
             icon = Icons.Rounded.Palette,
             tint = MaterialTheme.colorScheme.primary,
-            label = "4 Categorias",
+            label = "5 Categorias",
             modifier = Modifier.weight(1f)
         )
         HighlightPill(

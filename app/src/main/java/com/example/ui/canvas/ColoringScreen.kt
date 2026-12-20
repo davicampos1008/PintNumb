@@ -167,6 +167,7 @@ private data class SplashEffect(
 private class CanvasVectorCache(
     val regionPaths: Array<android.graphics.Path>,
     val outlineTiles: Array<android.graphics.Path>, // 4x4 grid over 0..1000
+    val colorRegionIds: Array<IntArray>,          // indexed by colorNumber -> precomputed region IDs
     val regionColorNumbers: IntArray,
     val colorLabels: Array<String>,
     val labelX: FloatArray,
@@ -222,7 +223,7 @@ fun ColoringScreen(
         loadError = null
         try {
             val geomJob = if (geometry == null) async { PbnAssetLoader.loadGeometry(context, artwork.id) } else null
-            val bmpJob = if (fullHdBitmap == null) async { PbnAssetLoader.loadFullHdBitmap(context, artwork.drawableResId) } else null
+            val bmpJob = if (fullHdBitmap == null) async { PbnAssetLoader.loadFullHdBitmap(context, artwork.drawableResId, artwork.id) } else null
             if (geomJob != null) geometry = geomJob.await()
             if (bmpJob != null) fullHdBitmap = bmpJob.await()
         } catch (e: CancellationException) {
@@ -262,23 +263,30 @@ fun ColoringScreen(
     var panOffset by remember(artwork.id) { mutableStateOf(Offset.Zero) }
     var restoredPan by remember(artwork.id) { mutableStateOf(false) }
 
-    // Hint spotlight state
+    // Hint / locate spotlight state
     var hintedRegionId by remember(artwork.id) { mutableStateOf<Int?>(null) }
 
-    // Paint splash animation state
+    // Paint splash animation state (rendered in isolated overlay Canvas)
     var activeSplash by remember { mutableStateOf<SplashEffect?>(null) }
     val splashProgress = remember { Animatable(1f) }
 
-    // Wrong color gentle guidance banner
+    // Wrong color gentle guidance pill with 1-tap switch
     var guidanceText by remember { mutableStateOf<String?>(null) }
+    var guidanceColorNumber by remember { mutableStateOf<Int?>(null) }
 
     // Reset dialog & Timelapse replay state
     var showResetDialog by remember { mutableStateOf(false) }
     var isTimelapsePlaying by remember { mutableStateOf(false) }
     var timelapseCount by remember { mutableIntStateOf(0) }
 
-    val isArtworkComplete = safeFilledRegions.size >= totalRegions && totalRegions > 0
-    val completionFraction = (safeFilledRegions.size.toFloat() / totalRegions.coerceAtLeast(1)).coerceIn(0f, 1f)
+    // Local immediate fill tracking (updates synchronously on finger tap — ZERO round-trip delay!)
+    var localFillTick by remember(artwork.id) { mutableIntStateOf(0) }
+    var localFilledTotal by remember(artwork.id, totalRegions) {
+        mutableIntStateOf(safeFilledRegions.size)
+    }
+    val effectiveFilledCount = maxOf(safeFilledRegions.size, localFilledTotal).coerceAtMost(totalRegions)
+    val isArtworkComplete = effectiveFilledCount >= totalRegions && totalRegions > 0
+    val completionFraction = (effectiveFilledCount.toFloat() / totalRegions.coerceAtLeast(1)).coerceIn(0f, 1f)
     val paletteListState = rememberLazyListState()
     val paletteGridState = rememberLazyGridState()
 
@@ -317,6 +325,7 @@ fun ColoringScreen(
             val lr = FloatArray(count)
             val maxColor = (geom.palette.maxOfOrNull { it.number } ?: 1).coerceAtLeast(1)
             val totalByColor = IntArray(maxColor + 1)
+            val colorBuckets = Array(maxColor + 1) { ArrayList<Int>(8) }
 
             for (region in geom.regions) {
                 val id = region.id
@@ -348,11 +357,14 @@ fun ColoringScreen(
                 lr[id] = region.labelRadius
                 if (region.colorNumber in totalByColor.indices) {
                     totalByColor[region.colorNumber]++
+                    colorBuckets[region.colorNumber].add(id)
                 }
             }
+            val colorRegionIds = Array(maxColor + 1) { c -> colorBuckets[c].toIntArray() }
             CanvasVectorCache(
                 regionPaths = rPaths,
                 outlineTiles = tiles,
+                colorRegionIds = colorRegionIds,
                 regionColorNumbers = rColors,
                 colorLabels = cLabels,
                 labelX = lx,
@@ -363,24 +375,60 @@ fun ColoringScreen(
         }
     }
 
-    // O(|filled|) primitive progress calculation (<0.02ms per tap instead of O(colors * regions))
-    val colorProgressMap = remember(loadedGeometry, vectorCache, safeFilledRegions) {
+    // Primitive instant-access mask & color counters (mutated synchronously on tap for zero-lag response)
+    val localFilledMask = remember(artwork.id, vectorCache) {
+        BooleanArray(vectorCache?.regionPaths?.size ?: 0)
+    }
+    val localDoneByColor = remember(artwork.id, vectorCache) {
+        IntArray(vectorCache?.totalByColor?.size ?: 0)
+    }
+
+    // Sync primitive mask from incoming ViewModel state (handles initial open, remote updates & reset)
+    LaunchedEffect(vectorCache, safeFilledRegions) {
+        val vc = vectorCache ?: return@LaunchedEffect
+        if (safeFilledRegions.isEmpty()) {
+            var hadAny = false
+            for (i in localFilledMask.indices) {
+                if (localFilledMask[i]) {
+                    localFilledMask[i] = false
+                    hadAny = true
+                }
+            }
+            if (hadAny) {
+                java.util.Arrays.fill(localDoneByColor, 0)
+                localFilledTotal = 0
+                localFillTick++
+            }
+        } else {
+            var changed = false
+            for (id in safeFilledRegions) {
+                if (id in localFilledMask.indices && !localFilledMask[id]) {
+                    localFilledMask[id] = true
+                    val cNum = vc.regionColorNumbers[id]
+                    if (cNum in localDoneByColor.indices) localDoneByColor[cNum]++
+                    changed = true
+                }
+            }
+            if (changed) {
+                var count = 0
+                for (b in localFilledMask) if (b) count++
+                localFilledTotal = count
+                localFillTick++
+            }
+        }
+    }
+
+    // O(colors) primitive progress calculation triggered instantly on localFillTick!
+    val colorProgressMap = remember(loadedGeometry, vectorCache, localFillTick) {
         val all = loadedGeometry?.palette.orEmpty()
         val vc = vectorCache
         if (all.isEmpty() || vc == null) {
             emptyMap()
         } else {
-            val doneByColor = IntArray(vc.totalByColor.size)
-            for (id in safeFilledRegions) {
-                if (id in vc.regionColorNumbers.indices) {
-                    val cNum = vc.regionColorNumbers[id]
-                    if (cNum in doneByColor.indices) doneByColor[cNum]++
-                }
-            }
             HashMap<Int, Pair<Int, Int>>(all.size * 2).apply {
                 for (swatch in all) {
                     val n = swatch.number
-                    val done = if (n in doneByColor.indices) doneByColor[n] else 0
+                    val done = if (n in localDoneByColor.indices) localDoneByColor[n] else 0
                     val total = if (n in vc.totalByColor.indices) vc.totalByColor[n] else 0
                     put(n, done to total)
                 }
@@ -405,10 +453,11 @@ fun ColoringScreen(
         }
     }
 
-    // Auto-advance to next unfinished color swatch when active color reaches 100%
-    LaunchedEffect(safeFilledRegions, loadedGeometry, hideCompletedColors) {
+    // Auto-advance immediately to next unfinished color swatch as soon as active color reaches 100%
+    LaunchedEffect(localFillTick, loadedGeometry, hideCompletedColors) {
         val geom = loadedGeometry ?: return@LaunchedEffect
-        if (hintedRegionId != null && hintedRegionId in safeFilledRegions) {
+        val curHintId = hintedRegionId
+        if (curHintId != null && curHintId in localFilledMask.indices && localFilledMask[curHintId]) {
             hintedRegionId = null
         }
         val (curDone, curTotal) = colorProgressMap[selectedColorNumber] ?: (0 to 0)
@@ -434,8 +483,9 @@ fun ColoringScreen(
 
     LaunchedEffect(guidanceText) {
         if (guidanceText != null) {
-            delay(2000L)
+            delay(2200L)
             guidanceText = null
+            guidanceColorNumber = null
         }
     }
 
@@ -578,44 +628,63 @@ fun ColoringScreen(
         }
     }
 
-    // Incremental 1024x1024 backing bitmap stamped ONCE per painted region (<0.25ms per tap, ZERO clipPath per frame!)
-    val backingState = remember(artwork.id, loadedBitmap) {
-        val bmp = loadedBitmap ?: return@remember null
-        val androidSrc = bmp.asAndroidBitmap()
-        val backingBmp = Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888)
-        val backingCanvas = android.graphics.Canvas(backingBmp).apply {
-            scale(1024f / 1000f, 1024f / 1000f)
-        }
-        val shader = BitmapShader(androidSrc, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        val m = Matrix().apply {
-            setScale(
-                1000f / androidSrc.width.coerceAtLeast(1),
-                1000f / androidSrc.height.coerceAtLeast(1)
-            )
-        }
-        shader.setLocalMatrix(m)
-        val sPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL_AND_STROKE
-            strokeWidth = 0.85f
-            strokeJoin = Paint.Join.ROUND
-            this.shader = shader
-        }
-        BackingCanvasState(
-            bitmap = backingBmp,
-            canvas = backingCanvas,
-            imageBitmap = backingBmp.asImageBitmap(),
-            shaderPaint = sPaint,
-            stampedIds = HashSet()
-        )
-    }
-
+    // Pre-build 1024x1024 backing bitmap & stamp initial saved progress OFF the main thread
+    var backingState by remember(artwork.id) { mutableStateOf<BackingCanvasState?>(null) }
     var backingRevision by remember(artwork.id) { mutableIntStateOf(0) }
 
+    LaunchedEffect(artwork.id, vectorCache, loadedBitmap) {
+        val vc = vectorCache ?: return@LaunchedEffect
+        val bmp = loadedBitmap ?: return@LaunchedEffect
+        if (backingState != null) return@LaunchedEffect
+        val initialIds = safeFilledRegions.toIntArray()
+        val built = withContext(Dispatchers.Default) {
+            val androidSrc = bmp.asAndroidBitmap()
+            val backingBmp = Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888)
+            val backingCanvas = android.graphics.Canvas(backingBmp).apply {
+                scale(1024f / 1000f, 1024f / 1000f)
+            }
+            val shader = BitmapShader(androidSrc, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            val m = Matrix().apply {
+                setScale(
+                    1000f / androidSrc.width.coerceAtLeast(1),
+                    1000f / androidSrc.height.coerceAtLeast(1)
+                )
+            }
+            shader.setLocalMatrix(m)
+            val sPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL_AND_STROKE
+                strokeWidth = 0.85f
+                strokeJoin = Paint.Join.ROUND
+                this.shader = shader
+            }
+            val stamped = HashSet<Int>(initialIds.size * 2)
+            for (id in initialIds) {
+                if (id in vc.regionPaths.indices) {
+                    backingCanvas.drawPath(vc.regionPaths[id], sPaint)
+                    stamped.add(id)
+                }
+            }
+            BackingCanvasState(
+                bitmap = backingBmp,
+                canvas = backingCanvas,
+                imageBitmap = backingBmp.asImageBitmap(),
+                shaderPaint = sPaint,
+                stampedIds = stamped
+            )
+        }
+        backingState = built
+        backingRevision++
+    }
+
+    // Reconcile backing bitmap cleanly for timelapse replay, reset, or incoming sync deltas
     LaunchedEffect(vectorCache, backingState, visibleSet) {
         val vc = vectorCache ?: return@LaunchedEffect
         val bs = backingState ?: return@LaunchedEffect
-        val targetSize = visibleSet.size
-        val needsReset = bs.stampedIds.any { it !in visibleSet }
+        val needsReset = if (isTimelapsePlaying) {
+            bs.stampedIds.size != visibleSet.size || bs.stampedIds.any { it !in visibleSet }
+        } else {
+            visibleSet.isEmpty() && bs.stampedIds.isNotEmpty()
+        }
         if (needsReset) {
             bs.bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
             bs.stampedIds.clear()
@@ -628,25 +697,8 @@ fun ColoringScreen(
                 dirty = true
             }
         }
-        if (dirty || (targetSize == 0 && bs.stampedIds.isEmpty())) {
+        if (dirty) {
             backingRevision++
-        }
-    }
-
-    // Active selected color native Android Path (only ~3-25 regions of selectedColorNumber)
-    val activeUnfilledAndroidPath = remember(
-        vectorCache, regionsByColor, visibleSet, selectedColorNumber, isArtworkComplete, isTimelapsePlaying
-    ) {
-        val vc = vectorCache ?: return@remember null
-        if (isArtworkComplete || isTimelapsePlaying) return@remember null
-        val regs = regionsByColor[selectedColorNumber].orEmpty()
-        android.graphics.Path().apply {
-            fillType = android.graphics.Path.FillType.WINDING
-            for (region in regs) {
-                if (region.id !in visibleSet && region.id in vc.regionPaths.indices) {
-                    addPath(vc.regionPaths[region.id])
-                }
-            }
         }
     }
 
@@ -710,12 +762,33 @@ fun ColoringScreen(
     }
 
     val latestGeometry by rememberUpdatedState(loadedGeometry)
+    val latestVectorCache by rememberUpdatedState(vectorCache)
+    val latestBackingState by rememberUpdatedState(backingState)
     val latestRegionsByColor by rememberUpdatedState(regionsByColor)
     val latestSelectedColor by rememberUpdatedState(selectedColorNumber)
-    val latestFilledSet by rememberUpdatedState(safeFilledRegions)
     val latestIsTimelapse by rememberUpdatedState(isTimelapsePlaying)
     val latestIsComplete by rememberUpdatedState(isArtworkComplete)
     val latestOnPaintRegion by rememberUpdatedState(onPaintRegion)
+
+    fun handleSwatchTap(num: Int) {
+        guidanceText = null
+        guidanceColorNumber = null
+        if (num == selectedColorNumber) {
+            // Happy Color signature: tapping the already-selected color locates & zooms to next unpainted region!
+            val nextRegion = regionsByColor[num]?.firstOrNull {
+                it.id in localFilledMask.indices && !localFilledMask[it.id]
+            }
+            if (nextRegion != null) {
+                hintedRegionId = nextRegion.id
+                focusOnRegion(nextRegion)
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+        } else {
+            selectedColorNumber = num
+            hintedRegionId = null
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isLandscapeTablet = maxWidth >= 840.dp && maxWidth > maxHeight
@@ -755,7 +828,7 @@ fun ColoringScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${(completionFraction * 100).toInt()}% • ${safeFilledRegions.size}/$totalRegions áreas • Full HD",
+                                    text = "${(completionFraction * 100).toInt()}% • $effectiveFilledCount/$totalRegions áreas • Full HD",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -812,8 +885,11 @@ fun ColoringScreen(
                                     onClick = {
                                         onConsumeHint {
                                             val targetRegion =
-                                                regionsByColor[selectedColorNumber]?.firstOrNull { it.id !in safeFilledRegions }
-                                                    ?: loadedGeometry.regions.firstOrNull { it.id !in safeFilledRegions }
+                                                regionsByColor[selectedColorNumber]?.firstOrNull {
+                                                    it.id in localFilledMask.indices && !localFilledMask[it.id]
+                                                } ?: loadedGeometry.regions.firstOrNull {
+                                                    it.id in localFilledMask.indices && !localFilledMask[it.id]
+                                                }
                                             if (targetRegion != null) {
                                                 selectedColorNumber = targetRegion.colorNumber
                                                 hintedRegionId = targetRegion.id
@@ -870,11 +946,7 @@ fun ColoringScreen(
                             onToggleHideCompleted = { hideCompletedColors = !hideCompletedColors },
                             listState = paletteListState,
                             constrainWidth = isWidePortrait,
-                            onSelectColor = { num ->
-                                selectedColorNumber = num
-                                hintedRegionId = null
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
+                            onSelectColor = ::handleSwatchTap
                         )
                     } else {
                         CompletedActionBar(
@@ -933,7 +1005,7 @@ fun ColoringScreen(
                         } while (event.changes.any { it.pressed })
 
                         val geom = latestGeometry
-                        if (geom != null && !isMultiTouch && totalPanDistance < 24f && !latestIsTimelapse && !latestIsComplete) {
+                        if (geom != null && !isMultiTouch && totalPanDistance < 28f && !latestIsTimelapse && !latestIsComplete) {
                             val w = canvasSize.width.toFloat()
                             val h = canvasSize.height.toFloat()
                             if (w > 0f && h > 0f) {
@@ -949,8 +1021,7 @@ fun ColoringScreen(
                                 val artY = ((unzoomedY - boardTop) / boardSize) * 1000f
                                 val tapPt = Vec2(artX, artY)
 
-                                if (artX in -15f..1015f && artY in -15f..1015f) {
-                                    val filledNow = latestFilledSet
+                                if (artX in -18f..1018f && artY in -18f..1018f) {
                                     val curColor = latestSelectedColor
                                     // O(1) 8x8 spatial bucket lookup instead of linear scan across 1,100 regions!
                                     val candidates = geom.spatialGrid.candidateIndicesAt(artX, artY)
@@ -958,11 +1029,12 @@ fun ColoringScreen(
                                     var fallbackOther: PaintRegion? = null
                                     for (idx in candidates) {
                                         val r = geom.regions[idx]
+                                        val unfilled = r.id in localFilledMask.indices && !localFilledMask[r.id]
                                         if (RegionGeometry.pointInRegion(tapPt, r)) {
-                                            if (r.colorNumber == curColor && r.id !in filledNow) {
+                                            if (r.colorNumber == curColor && unfilled) {
                                                 hitRegion = r
                                                 break
-                                            } else if (fallbackOther == null) {
+                                            } else if (fallbackOther == null && unfilled) {
                                                 fallbackOther = r
                                             }
                                         }
@@ -970,10 +1042,11 @@ fun ColoringScreen(
                                     if (hitRegion == null) hitRegion = fallbackOther
 
                                     // Forgiving snap for small matching areas
-                                    if (hitRegion == null || hitRegion.colorNumber != curColor || hitRegion.id in filledNow) {
-                                        val forgiveness = (30f / scale).coerceAtLeast(10f)
+                                    if (hitRegion == null || hitRegion.colorNumber != curColor || localFilledMask[hitRegion.id]) {
+                                        val forgiveness = (34f / scale).coerceAtLeast(12f)
                                         val nearbyMatch = latestRegionsByColor[curColor]?.firstOrNull { region ->
-                                            region.id !in filledNow &&
+                                            region.id in localFilledMask.indices &&
+                                                !localFilledMask[region.id] &&
                                                 hypot(region.labelPos.x - tapPt.x, region.labelPos.y - tapPt.y) <=
                                                 (region.labelRadius + forgiveness)
                                         }
@@ -982,13 +1055,28 @@ fun ColoringScreen(
                                         }
                                     }
 
-                                    if (hitRegion != null && hitRegion.id !in filledNow) {
+                                    if (hitRegion != null && hitRegion.id in localFilledMask.indices && !localFilledMask[hitRegion.id]) {
                                         if (hitRegion.colorNumber == curColor) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            triggerSplash(hitRegion, tapPt)
-                                            latestOnPaintRegion(hitRegion.id)
+                                            val vcNow = latestVectorCache
+                                            val bsNow = latestBackingState
+                                            if (vcNow != null && bsNow != null) {
+                                                // SYNCHRONOUS 0-ms GPU stamp on tap — fills in the very next frame!
+                                                bsNow.canvas.drawPath(vcNow.regionPaths[hitRegion.id], bsNow.shaderPaint)
+                                                bsNow.stampedIds.add(hitRegion.id)
+                                                localFilledMask[hitRegion.id] = true
+                                                if (curColor in localDoneByColor.indices) localDoneByColor[curColor]++
+                                                localFilledTotal++
+                                                localFillTick++
+                                                backingRevision++
+                                                guidanceText = null
+                                                guidanceColorNumber = null
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                triggerSplash(hitRegion, tapPt)
+                                                latestOnPaintRegion(hitRegion.id)
+                                            }
                                         } else {
-                                            guidanceText = "Esta área é a cor #${hitRegion.colorNumber}"
+                                            guidanceColorNumber = hitRegion.colorNumber
+                                            guidanceText = "Cor #${hitRegion.colorNumber} • Toque aqui p/ trocar"
                                         }
                                     }
                                 }
@@ -1020,7 +1108,7 @@ fun ColoringScreen(
                         Text("Tentar novamente")
                     }
                 }
-            } else if (loadedGeometry == null || loadedBitmap == null || vectorCache == null) {
+            } else if (loadedGeometry == null || loadedBitmap == null || vectorCache == null || backingState == null) {
                 Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -1035,14 +1123,15 @@ fun ColoringScreen(
                 }
             } else {
                 val vc = vectorCache!!
-                val bs = backingState
+                val bs = backingState!!
                 // Silky 60-120fps Hardware-Accelerated Backing Bitmap + Viewport-Culled Vector Canvas
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("coloring_canvas")
                 ) {
-                    // Observe backing bitmap stamps cleanly
+                    // Observe immediate local fill tick & backing bitmap revisions
+                    val tick = localFillTick
                     val rev = backingRevision
                     val w = size.width
                     val h = size.height
@@ -1074,6 +1163,12 @@ fun ColoringScreen(
                     val visMinY = ((-originY) / unitScale - 20f).coerceIn(0f, 1000f)
                     val visMaxY = ((h - originY) / unitScale + 20f).coerceIn(0f, 1000f)
 
+                    val activeIds = if (!isArtworkComplete && !isTimelapsePlaying && selectedColorNumber in vc.colorRegionIds.indices) {
+                        vc.colorRegionIds[selectedColorNumber]
+                    } else {
+                        null
+                    }
+
                     withTransform({
                         translate(left = originX, top = originY)
                         scale(scaleX = unitScale, scaleY = unitScale, pivot = Offset.Zero)
@@ -1087,15 +1182,20 @@ fun ColoringScreen(
                                 filterQuality = FilterQuality.High
                             )
                         } else {
-                            // 1. Active selected color lavender fill + 1-draw-call GPU diagonal hatch!
-                            val activePath = activeUnfilledAndroidPath
-                            if (activePath != null) {
-                                val nc = drawContext.canvas.nativeCanvas
-                                nc.drawPath(activePath, activeFillPaint)
+                            val nc = drawContext.canvas.nativeCanvas
+
+                            // 1. Active selected color lavender fill + GPU hatch directly from cached IDs (0 allocations!)
+                            if (activeIds != null && activeIds.isNotEmpty()) {
                                 val hs = 1f / scale.coerceIn(1f, 3.5f)
                                 hatchMatrix.setScale(hs, hs)
                                 hatchShader.setLocalMatrix(hatchMatrix)
-                                nc.drawPath(activePath, activeHatchPaint)
+                                for (rid in activeIds) {
+                                    if (!localFilledMask[rid]) {
+                                        val rPath = vc.regionPaths[rid]
+                                        nc.drawPath(rPath, activeFillPaint)
+                                        nc.drawPath(rPath, activeHatchPaint)
+                                    }
+                                }
                             }
 
                             // 2. Viewport-culled static vector outlines (ONLY visible 4x4 tiles — never rebuilt on taps!)
@@ -1105,7 +1205,6 @@ fun ColoringScreen(
                             val tx1 = (visMaxX / 250f).toInt().coerceIn(0, 3)
                             val ty0 = (visMinY / 250f).toInt().coerceIn(0, 3)
                             val ty1 = (visMaxY / 250f).toInt().coerceIn(0, 3)
-                            val nc = drawContext.canvas.nativeCanvas
                             for (ty in ty0..ty1) {
                                 val row = ty * 4
                                 for (tx in tx0..tx1) {
@@ -1114,7 +1213,7 @@ fun ColoringScreen(
                             }
 
                             // 3. All painted regions in ONE 1024x1024 GPU texture blit (also seals borders cleanly!)
-                            if (bs != null && (visibleSet.isNotEmpty() || rev > 0) && visibleSet.isNotEmpty()) {
+                            if ((bs.stampedIds.isNotEmpty() || rev > 0) && bs.stampedIds.isNotEmpty()) {
                                 drawImage(
                                     image = bs.imageBitmap,
                                     dstOffset = IntOffset.Zero,
@@ -1123,29 +1222,20 @@ fun ColoringScreen(
                                 )
                             }
 
-                            // 4. Lightweight expanding GPU ripple over instant Full-HD region stamp (0 path/clip allocations!)
-                            val splash = activeSplash
-                            if (splash != null && splashProgress.value < 1f) {
-                                val p = splashProgress.value
-                                val alpha = (1f - p) * 0.55f
-                                drawCircle(
-                                    color = splash.accentColor.copy(alpha = alpha),
-                                    radius = (splash.maxRadius * (0.25f + 0.75f * p)).coerceAtLeast(4f),
-                                    center = Offset(splash.center.x, splash.center.y),
-                                    style = Stroke(width = (6f / scale.coerceAtLeast(1f)).coerceAtLeast(1.5f))
-                                )
-                            }
-
-                            // 5. Crisp purple border highlight on active unfilled shapes
-                            if (activePath != null) {
+                            // 4. Crisp purple border highlight on active unfilled shapes (0 Path allocs!)
+                            if (activeIds != null && activeIds.isNotEmpty()) {
                                 activeOutlinePaint.strokeWidth = (baseStroke * 1.45f).coerceIn(0.42f, 2.0f)
-                                drawContext.canvas.nativeCanvas.drawPath(activePath, activeOutlinePaint)
+                                for (rid in activeIds) {
+                                    if (!localFilledMask[rid]) {
+                                        nc.drawPath(vc.regionPaths[rid], activeOutlinePaint)
+                                    }
+                                }
                             }
                         }
                     }
 
-                    // 6. Viewport-culled crisp screen-space numbers & hint halo (zero per-frame allocations!)
-                    if (!isArtworkComplete && !isTimelapsePlaying) {
+                    // 5. Viewport-culled crisp screen-space numbers (zero per-frame allocations!)
+                    if (!isArtworkComplete && !isTimelapsePlaying && tick >= 0) {
                         val nativeCanvas = drawContext.canvas.nativeCanvas
                         val selectedClrArgb = Color(0xFF231A30).toArgb()
                         val defaultClrArgb = Color(0xFF837992).toArgb()
@@ -1155,15 +1245,13 @@ fun ColoringScreen(
                         val lrArr = vc.labelR
                         val cNumArr = vc.regionColorNumbers
                         val lblArr = vc.colorLabels
-                        val activeHintId = hintedRegionId
-                        val currentHintPulse = if (activeHintId != null) hintPulseAnim.value else 1f
 
                         for (id in 0 until totalCount) {
                             val rx = lxArr[id]
                             if (rx < visMinX || rx > visMaxX) continue
                             val ry = lyArr[id]
                             if (ry < visMinY || ry > visMaxY) continue
-                            if (id in visibleSet) continue
+                            if (localFilledMask[id]) continue
 
                             val cNum = cNumArr[id]
                             val isSelected = cNum == selectedColorNumber
@@ -1171,7 +1259,7 @@ fun ColoringScreen(
                             val lx = originX + rx * unitScale
                             val ly = originY + ry * unitScale
 
-                            if (screenRadius >= 8.0f || (isSelected && screenRadius >= 4.2f)) {
+                            if (screenRadius >= 7.5f || (isSelected && screenRadius >= 3.8f)) {
                                 val digitScale = if (cNum >= 100) 0.72f else 0.90f
                                 val fontSizePx = (screenRadius * digitScale).coerceIn(11f, 36f)
                                 numberPaint.textSize = fontSizePx
@@ -1183,27 +1271,63 @@ fun ColoringScreen(
                                     numberPaint
                                 )
                             }
+                        }
+                    }
+                }
 
-                            if (activeHintId == id) {
-                                val baseR = screenRadius.coerceIn(22f, 64f)
-                                drawCircle(
-                                    color = MarigoldGold.copy(alpha = 0.28f),
-                                    radius = baseR * currentHintPulse * 1.38f,
-                                    center = Offset(lx, ly)
-                                )
-                                drawCircle(
-                                    color = MarigoldGold,
-                                    radius = baseR * currentHintPulse,
-                                    center = Offset(lx, ly),
-                                    style = Stroke(width = 5f)
-                                )
-                            }
+                // Isolated lightweight 60-120fps overlay Canvas for splash ripple & hint spotlight!
+                // Never forces the heavy 1,100-region main canvas to re-draw during animations.
+                if (activeSplash != null || hintedRegionId != null) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val w = size.width
+                        val h = size.height
+                        val boardSize = min(w, h) * 0.94f
+                        val boardLeft = (w - boardSize) / 2f
+                        val boardTop = (h - boardSize) / 2f
+                        val cx = w / 2f
+                        val cy = h / 2f
+                        val unitScale = (boardSize / 1000f) * scale
+                        val originX = (boardLeft - cx) * scale + cx + panOffset.x
+                        val originY = (boardTop - cy) * scale + cy + panOffset.y
+
+                        val splash = activeSplash
+                        if (splash != null && splashProgress.value < 1f) {
+                            val p = splashProgress.value
+                            val alpha = (1f - p) * 0.55f
+                            val sx = originX + splash.center.x * unitScale
+                            val sy = originY + splash.center.y * unitScale
+                            drawCircle(
+                                color = splash.accentColor.copy(alpha = alpha),
+                                radius = ((splash.maxRadius * (0.25f + 0.75f * p)) * unitScale).coerceAtLeast(8f),
+                                center = Offset(sx, sy),
+                                style = Stroke(width = 5f)
+                            )
+                        }
+
+                        val activeHintId = hintedRegionId
+                        if (activeHintId != null && activeHintId in vc.labelX.indices) {
+                            val lx = originX + vc.labelX[activeHintId] * unitScale
+                            val ly = originY + vc.labelY[activeHintId] * unitScale
+                            val screenRadius = vc.labelR[activeHintId] * unitScale
+                            val currentHintPulse = hintPulseAnim.value
+                            val baseR = screenRadius.coerceIn(22f, 64f)
+                            drawCircle(
+                                color = MarigoldGold.copy(alpha = 0.28f),
+                                radius = baseR * currentHintPulse * 1.38f,
+                                center = Offset(lx, ly)
+                            )
+                            drawCircle(
+                                color = MarigoldGold,
+                                radius = baseR * currentHintPulse,
+                                center = Offset(lx, ly),
+                                style = Stroke(width = 5f)
+                            )
                         }
                     }
                 }
             }
 
-            // Floating gentle guidance pill
+            // Floating gentle guidance pill (clickable to jump straight to tapped color!)
             androidx.compose.animation.AnimatedVisibility(
                 visible = guidanceText != null,
                 enter = fadeIn() + slideInVertically { -it },
@@ -1215,13 +1339,25 @@ fun ColoringScreen(
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.inverseSurface,
-                    shadowElevation = 4.dp
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable {
+                            guidanceColorNumber?.let { targetColor ->
+                                selectedColorNumber = targetColor
+                                hintedRegionId = null
+                                guidanceText = null
+                                guidanceColorNumber = null
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
+                        .testTag("guidance_switch_color_pill")
                 ) {
                     Text(
                         text = guidanceText.orEmpty(),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.inverseOnSurface,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }
             }
@@ -1277,11 +1413,7 @@ fun ColoringScreen(
                             hideCompletedColors = hideCompletedColors,
                             onToggleHideCompleted = { hideCompletedColors = !hideCompletedColors },
                             gridState = paletteGridState,
-                            onSelectColor = { num ->
-                                selectedColorNumber = num
-                                hintedRegionId = null
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
+                            onSelectColor = ::handleSwatchTap
                         )
                     } else {
                         CompletedActionSidePanel(

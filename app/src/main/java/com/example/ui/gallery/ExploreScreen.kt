@@ -32,10 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.FilterVintage
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Star
@@ -73,6 +76,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.CachedInterfaceConfig
+import com.example.data.OfflinePackState
 import com.example.data.artworks.ArtworkCatalog
 import com.example.data.artworks.PbnAssetLoader
 import com.example.data.firebase.ArtworkProgressDoc
@@ -97,6 +102,8 @@ fun ExploreScreen(
     progressMap: Map<String, ArtworkProgressDoc>,
     optimisticFills: Map<String, Set<Int>>,
     canClaimDaily: Boolean,
+    packStates: Map<String, OfflinePackState> = emptyMap(),
+    interfaceConfig: CachedInterfaceConfig = CachedInterfaceConfig(),
     onSelectCategory: (ArtworkCategory?) -> Unit,
     onSelectDifficulty: (Difficulty?) -> Unit,
     onSelectSubTheme: (String?) -> Unit,
@@ -165,6 +172,7 @@ fun ExploreScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         FeaturedCinemaBanner(
+                            interfaceConfig = interfaceConfig,
                             onExploreCinema = { onSelectCategory(ArtworkCategory.CINEMA) },
                             bannerHeight = bannerHeight,
                             modifier = Modifier.weight(1.45f)
@@ -180,6 +188,7 @@ fun ExploreScreen(
             } else {
                 item(span = { GridItemSpan(maxLineSpan) }, contentType = { "featured_banner" }) {
                     FeaturedCinemaBanner(
+                        interfaceConfig = interfaceConfig,
                         onExploreCinema = { onSelectCategory(ArtworkCategory.CINEMA) },
                         bannerHeight = bannerHeight
                     )
@@ -277,12 +286,14 @@ fun ExploreScreen(
                     val isUnlocked = artwork.unlockCost <= 0 || artwork.id in unlockedSet
                     val filled = optimisticFills[artwork.id] ?: progressMap[artwork.id]?.filledSet ?: emptySet()
                     val isCompleted = progressMap[artwork.id]?.completed == true || filled.size >= artwork.totalRegions
+                    val packState = packStates[artwork.id] ?: OfflinePackState.NotDownloaded
 
                     ArtworkGalleryCard(
                         artwork = artwork,
                         filledRegions = filled,
                         isUnlocked = isUnlocked,
                         isCompleted = isCompleted,
+                        packState = packState,
                         onClick = {
                             if (isUnlocked) {
                                 onOpenArtwork(artwork)
@@ -311,6 +322,7 @@ fun ExploreScreen(
 
 @Composable
 private fun FeaturedCinemaBanner(
+    interfaceConfig: CachedInterfaceConfig,
     onExploreCinema: () -> Unit,
     bannerHeight: Dp = 152.dp,
     modifier: Modifier = Modifier
@@ -330,7 +342,7 @@ private fun FeaturedCinemaBanner(
         ) {
             Image(
                 painter = painterResource(id = R.drawable.img_banner_cinema_1797501690989),
-                contentDescription = "Coleção especial Cinema e Contos de Fadas",
+                contentDescription = "Coleção especial Cinema, Carros e Contos de Fadas",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -368,7 +380,7 @@ private fun FeaturedCinemaBanner(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "COLEÇÃO ESPECIAL",
+                            text = interfaceConfig.featuredBadge,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF251D2C)
                         )
@@ -376,13 +388,13 @@ private fun FeaturedCinemaBanner(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Cinema, Heróis & Magia",
+                    text = interfaceConfig.featuredTitle,
                     style = MaterialTheme.typography.titleLarge,
                     color = Color.White
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Super-Heróis, Mundo Bruxo, Lobos, Contos Clássicos e Pixar",
+                    text = interfaceConfig.featuredSubtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.90f),
                     maxLines = 2,
@@ -500,6 +512,7 @@ private fun CategoryFilterStrip(
 ) {
     val entries: List<Pair<ArtworkCategory?, Pair<String, ImageVector>>> = listOf(
         null to ("Todos" to Icons.Rounded.Palette),
+        ArtworkCategory.CARS to ("Carros" to Icons.Rounded.DirectionsCar),
         ArtworkCategory.ANIMALS to ("Animais" to Icons.Rounded.Pets),
         ArtworkCategory.MANDALAS to ("Mandalas" to Icons.Rounded.FilterVintage),
         ArtworkCategory.LANDSCAPES to ("Paisagens" to Icons.Rounded.Landscape),
@@ -639,6 +652,7 @@ fun ArtworkGalleryCard(
     filledRegions: Set<Int>,
     isUnlocked: Boolean,
     isCompleted: Boolean,
+    packState: OfflinePackState = OfflinePackState.NotDownloaded,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -689,7 +703,7 @@ fun ArtworkGalleryCard(
                     )
                 }
 
-                // Completed Badge (Top Right)
+                // Completed Badge or Offline Download Badge (Top Right)
                 if (isCompleted) {
                     Surface(
                         shape = CircleShape,
@@ -708,7 +722,55 @@ fun ArtworkGalleryCard(
                             )
                         }
                     }
-                } else if (!isUnlocked) {
+                } else if (packState is OfflinePackState.Downloading) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.96f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = "Baixando ${(packState.progress * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                } else if (isUnlocked) {
+                    val isSavedOffline = packState is OfflinePackState.Downloaded
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isSavedOffline) {
+                            extraColors.successBadgeBg.copy(alpha = 0.92f)
+                        } else {
+                            Color(0xB820172B)
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isSavedOffline) Icons.Rounded.OfflinePin else Icons.Rounded.CloudDownload,
+                                contentDescription = if (isSavedOffline) "Salvo para jogar offline" else "Toque para baixar offline",
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = if (isSavedOffline) "Offline" else "Baixar",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+
+                if (!isCompleted && !isUnlocked) {
                     // Locked Overlay
                     Box(
                         modifier = Modifier
@@ -742,8 +804,20 @@ fun ArtworkGalleryCard(
                     }
                 }
 
+                if (packState is OfflinePackState.Downloading) {
+                    LinearProgressIndicator(
+                        progress = { packState.progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .align(Alignment.BottomCenter),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = Color.Black.copy(alpha = 0.25f)
+                    )
+                }
+
                 // Inspiration tag for Cinema & Séries
-                if (artwork.inspirationTag != null && isUnlocked && !isCompleted) {
+                if (artwork.inspirationTag != null && isUnlocked && !isCompleted && packState !is OfflinePackState.Downloading) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = Color(0xD920172B),

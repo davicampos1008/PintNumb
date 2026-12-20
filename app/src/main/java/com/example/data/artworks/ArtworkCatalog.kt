@@ -22,6 +22,64 @@ object ArtworkCatalog {
     )
 
     val allArtworks: List<Artwork> = listOf(
+        // ==================== LANÇAMENTOS DE HOJE: 40% CARROS + 60% DISNEY ====================
+        Artwork(
+            id = "car_crimson_track_racer",
+            title = "Turbo na Costa Azul",
+            subtitle = "Esportivo vermelho fazendo curva radical na pista litorânea",
+            category = ArtworkCategory.CARS,
+            difficulty = Difficulty.EASY,
+            unlockCost = 0,
+            drawableResId = R.drawable.art_car_crimson_track_racer,
+            colorCount = 22,
+            totalRegions = 92
+        ),
+        Artwork(
+            id = "car_mint_coast_convertible",
+            title = "Conversível na Praia",
+            subtitle = "Clássico menta com prancha de surfe ao pôr do sol tropical",
+            category = ArtworkCategory.CARS,
+            difficulty = Difficulty.EASY,
+            unlockCost = 0,
+            drawableResId = R.drawable.art_car_mint_coast_convertible,
+            colorCount = 22,
+            totalRegions = 94
+        ),
+        Artwork(
+            id = "car_neon_tokyo_coupe",
+            title = "Cupê Neon em Tóquio",
+            subtitle = "Esportivo azul e magenta entre lanternas e cerejeiras à noite",
+            category = ArtworkCategory.CARS,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 0,
+            drawableResId = R.drawable.art_car_neon_tokyo_coupe,
+            colorCount = 84,
+            totalRegions = 480
+        ),
+        Artwork(
+            id = "disney_savanna_sunrise",
+            title = "Amanhecer na Pedra do Rei",
+            subtitle = "Filhote de leão contemplando cachoeiras e savana dourada",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.EASY,
+            unlockCost = 0,
+            drawableResId = R.drawable.art_disney_savanna_sunrise,
+            colorCount = 21,
+            totalRegions = 95,
+            inspirationTag = SUB_FAIRYTALE
+        ),
+        Artwork(
+            id = "disney_sky_lantern_lake",
+            title = "Lago das Lanternas Reais",
+            subtitle = "Barco iluminado sob centenas de lanternas flutuantes ao entardecer",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 0,
+            drawableResId = R.drawable.art_disney_sky_lantern_lake,
+            colorCount = 70,
+            totalRegions = 470,
+            inspirationTag = SUB_FAIRYTALE
+        ),
         // ==================== DESTAQUES GRÁTIS (TODAS AS CATEGORIAS & DIFICULDADES) ====================
         Artwork(
             id = "hero_spider_skyline",
@@ -1468,6 +1526,66 @@ object ArtworkCatalog {
             drawableResId = R.drawable.art_amalfi_lemon_terrace,
             colorCount = 235,
             totalRegions = 1100
+        ),
+        // ==================== COLEÇÃO CARROS & CONTOS DISNEY (LANÇAMENTOS) ====================
+        Artwork(
+            id = "car_alpine_rally_garage",
+            title = "Garagem dos Clássicos",
+            subtitle = "Cupê de rali e conversível vintage diante dos picos alpinos",
+            category = ArtworkCategory.CARS,
+            difficulty = Difficulty.HARD,
+            unlockCost = 95,
+            drawableResId = R.drawable.art_car_alpine_rally_garage,
+            colorCount = 161,
+            totalRegions = 950
+        ),
+        Artwork(
+            id = "disney_pacific_outrigger",
+            title = "Veleiro do Pacífico",
+            subtitle = "Canoa polinésia cruzando ondas turquesa rumo à ilha verde",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.EASY,
+            unlockCost = 40,
+            drawableResId = R.drawable.art_disney_pacific_outrigger,
+            colorCount = 23,
+            totalRegions = 98,
+            inspirationTag = SUB_FAIRYTALE
+        ),
+        Artwork(
+            id = "disney_woodland_cottage",
+            title = "Chalé da Floresta Encantada",
+            subtitle = "Casinha florida cercada por cervos, coelhos e pássaros azuis",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.MEDIUM,
+            unlockCost = 75,
+            drawableResId = R.drawable.art_disney_woodland_cottage,
+            colorCount = 91,
+            totalRegions = 510,
+            inspirationTag = SUB_FAIRYTALE
+        ),
+        Artwork(
+            id = "disney_rose_library",
+            title = "Biblioteca da Rosa Encantada",
+            subtitle = "Salão dourado com vitrais e a rosa mágica sob redoma de cristal",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.HARD,
+            unlockCost = 110,
+            drawableResId = R.drawable.art_disney_rose_library,
+            colorCount = 124,
+            totalRegions = 960,
+            inspirationTag = SUB_FAIRYTALE
+        ),
+        Artwork(
+            id = "disney_frost_aurora",
+            title = "Palácio da Aurora Boreal",
+            subtitle = "Castelo de cristal gelado sobre o fiorde sob luzes verdes",
+            category = ArtworkCategory.CINEMA,
+            difficulty = Difficulty.HARD,
+            unlockCost = 120,
+            drawableResId = R.drawable.art_disney_frost_aurora,
+            colorCount = 154,
+            totalRegions = 940,
+            inspirationTag = SUB_FAIRYTALE
         )
     )
 

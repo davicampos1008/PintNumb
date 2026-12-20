@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">PintaNum</string>
     <string name="auth_title">Seu Ateliê de Pintura por Números</string>
-    <string name="auth_subtitle">Relaxe preenchendo animais, mandalas, paisagens e cenários mágicos do cinema. Seu progresso e suas moedas ficam salvos na nuvem.</string>
+    <string name="auth_subtitle">Relaxe preenchendo carros, animais, mandalas, paisagens e cenários mágicos do cinema — online ou offline no aparelho.</string>
     <string name="auth_sign_in_google">Entrar com o Google</string>
     <string name="auth_sign_in_google_browser">Entrar com Google (Navegador)</string>
     <string name="auth_guest_test_mode">Entrar sem logar (Modo Teste)</string>
@@ -10,6 +10,7 @@
     <string name="nav_my_works">Minhas Obras</string>
     <string name="nav_rewards">Recompensas</string>
     <string name="category_all">Todos</string>
+    <string name="category_cars">Carros</string>
     <string name="category_animals">Animais</string>
     <string name="category_mandalas">Mandalas</string>
     <string name="category_landscapes">Paisagens</string>

@@ -59,4 +59,77 @@ class ExampleRobolectricTest {
     assertTrue(msg.contains(sampleSha1))
     assertTrue(msg.contains("Firebase Console", ignoreCase = true))
   }
+
+  @Test
+  fun `offlineInterfaceCache persists interface config profile and progress locally`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val cache = com.example.data.OfflineInterfaceCache(context)
+
+    val cfg = com.example.data.CachedInterfaceConfig(
+      lastSyncEpochMs = 1766200000000L,
+      remoteVersionTag = "v1.0.50",
+      featuredTitle = "Carros & Contos Mágicos",
+      featuredSubtitle = "Modo offline ativo",
+      featuredBadge = "NOVO"
+    )
+    cache.saveInterfaceConfig(cfg)
+    val loadedCfg = cache.loadInterfaceConfig()
+    assertEquals("v1.0.50", loadedCfg.remoteVersionTag)
+    assertEquals("Carros & Contos Mágicos", loadedCfg.featuredTitle)
+
+    val uid = "offline_test_user"
+    val profile = com.example.data.firebase.UserProfileDoc(
+      id = uid,
+      userId = uid,
+      displayName = "Maria",
+      coins = 250L,
+      hints = 8L,
+      completedCount = 3L,
+      unlockedArtworkIds = listOf("car_alpine_rally_garage"),
+      claimedRewardArtworkIds = listOf("car_crimson_track_racer"),
+      dailyRewardDate = "2026-12-20",
+      streakDays = 2L
+    )
+    cache.saveCachedProfile(uid, profile)
+    val loadedProfile = cache.loadCachedProfile(uid)
+    assertNotNull(loadedProfile)
+    assertEquals(250L, loadedProfile!!.coins)
+    assertTrue("car_alpine_rally_garage" in loadedProfile.unlockedArtworkIds)
+
+    val progress = mapOf(
+      "car_crimson_track_racer" to com.example.data.firebase.ArtworkProgressDoc(
+        id = "car_crimson_track_racer",
+        userId = uid,
+        artworkId = "car_crimson_track_racer",
+        filledRegionIds = listOf(0L, 1L, 5L),
+        totalRegions = 92L,
+        status = com.example.data.firebase.ArtworkProgressDoc.STATUS_IN_PROGRESS
+      )
+    )
+    cache.saveCachedProgressMap(uid, progress)
+    val loadedProgress = cache.loadCachedProgressMap(uid)
+    assertEquals(setOf(0, 1, 5), loadedProgress["car_crimson_track_racer"]?.filledSet)
+  }
+
+  @Test
+  fun `offlineArtworkManager downloads artwork pack locally and PbnAssetLoader reads it offline`() =
+    kotlinx.coroutines.test.runTest {
+      val context = ApplicationProvider.getApplicationContext<Context>()
+      val manager = com.example.data.OfflineArtworkManager(context)
+      val carArt = com.example.data.artworks.ArtworkCatalog.getById("car_crimson_track_racer")!!
+
+      val result = manager.ensureDownloadedAndPrewarmed(carArt)
+      assertTrue("Expected offline download to succeed: ${result.exceptionOrNull()}", result.isSuccess)
+      assertTrue(manager.isDownloaded(carArt.id))
+
+      val pbnFile = com.example.data.artworks.PbnAssetLoader.offlinePbnFile(context, carArt.id)
+      val imgFile = com.example.data.artworks.PbnAssetLoader.offlineArtworkFile(context, carArt.id)
+      assertTrue("Missing offline geometry.pbn", pbnFile.exists() && pbnFile.length() > 100L)
+      assertTrue("Missing offline artwork.img", imgFile.exists() && imgFile.length() > 1024L)
+
+      val geometry = com.example.data.artworks.PbnAssetLoader.loadGeometry(context, carArt.id)
+      assertEquals(carArt.totalRegions, geometry.regions.size)
+      val bmp = com.example.data.artworks.PbnAssetLoader.loadFullHdBitmap(context, carArt.drawableResId, carArt.id)
+      assertTrue("Expected non-empty bitmap (${bmp.width}x${bmp.height})", bmp.width > 0 && bmp.height > 0)
+    }
 }

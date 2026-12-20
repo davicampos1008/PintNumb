@@ -27,6 +27,8 @@ import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LightMode
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Redeem
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TipsAndUpdates
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -42,6 +45,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.NavigationBar
@@ -85,9 +89,13 @@ import com.example.auth.createCredentialManagerOrNull
 import com.example.auth.isFirebaseAvailable
 import com.example.auth.signOutUser
 import com.example.data.LocalGuestAtelierDataSource
+import com.example.data.OfflineArtworkManager
+import com.example.data.OfflineInterfaceCache
+import com.example.data.OfflinePackState
 import com.example.data.SessionPersistenceManager
 import com.example.data.artworks.ArtworkCatalog
 import com.example.data.firebase.PintaNumRepository
+import com.example.model.Artwork
 import com.example.ui.auth.AuthScreen
 import com.example.ui.canvas.ColoringScreen
 import com.example.ui.gallery.ExploreScreen
@@ -106,6 +114,9 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
+import kotlinx.coroutines.launch
 
 private enum class AtelierTab(
     val label: String,
@@ -126,6 +137,11 @@ fun PintaNumAppRoot(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val sessionPersistence = remember(context) { SessionPersistenceManager(context) }
+    val offlineInterfaceCache = remember(context) { OfflineInterfaceCache(context) }
+    val offlineArtworkManager = remember(context) { OfflineArtworkManager(context) }
+    val isOnline by OfflineInterfaceCache.observeIsOnline(context).collectAsStateWithLifecycle(
+        initialValue = OfflineInterfaceCache.isCurrentlyOnline(context)
+    )
     val updateManager = remember(context) { AppUpdateManager(context) }
     val updateState by updateManager.state.collectAsStateWithLifecycle()
 
@@ -211,8 +227,12 @@ fun PintaNumAppRoot(
                             displayName = displayName,
                             isGuestMode = false,
                             isDarkTheme = isDarkTheme,
+                            isOnline = isOnline,
+                            configuredRepo = updateManager.getConfiguredRepo(),
                             onToggleTheme = onToggleTheme,
                             sessionPersistence = sessionPersistence,
+                            offlineInterfaceCache = offlineInterfaceCache,
+                            offlineArtworkManager = offlineArtworkManager,
                             hasExternalTopBanner = hasTopUpdateBanner,
                             hasUpdateBadge = hasUpdateBadge,
                             onOpenUpdateSettings = { showUpdateSettings = true },
@@ -236,8 +256,12 @@ fun PintaNumAppRoot(
                             displayName = "Visitante",
                             isGuestMode = true,
                             isDarkTheme = isDarkTheme,
+                            isOnline = isOnline,
+                            configuredRepo = updateManager.getConfiguredRepo(),
                             onToggleTheme = onToggleTheme,
                             sessionPersistence = sessionPersistence,
+                            offlineInterfaceCache = offlineInterfaceCache,
+                            offlineArtworkManager = offlineArtworkManager,
                             hasExternalTopBanner = hasTopUpdateBanner,
                             hasUpdateBadge = hasUpdateBadge,
                             onOpenUpdateSettings = { showUpdateSettings = true },
@@ -328,8 +352,12 @@ private fun AuthenticatedAtelierShell(
     displayName: String,
     isGuestMode: Boolean,
     isDarkTheme: Boolean,
+    isOnline: Boolean,
+    configuredRepo: String,
     onToggleTheme: () -> Unit,
     sessionPersistence: SessionPersistenceManager,
+    offlineInterfaceCache: OfflineInterfaceCache,
+    offlineArtworkManager: OfflineArtworkManager,
     hasExternalTopBanner: Boolean,
     hasUpdateBadge: Boolean,
     onOpenUpdateSettings: () -> Unit,
@@ -353,19 +381,25 @@ private fun AuthenticatedAtelierShell(
                 } else {
                     val databaseId = app.getString(R.string.firestore_database_id)
                     val db = FirebaseFirestore.getInstance(databaseId)
+                    runCatching {
+                        db.firestoreSettings = FirebaseFirestoreSettings.Builder()
+                            .setLocalCacheSettings(PersistentCacheSettings.newBuilder().build())
+                            .build()
+                    }
                     PintaNumRepository(db)
                 }
                 AtelierViewModel(
                     repository = dataSource,
                     currentUserId = currentUserId,
                     initialDisplayName = displayName,
-                    sessionPersistence = sessionPersistence
+                    sessionPersistence = sessionPersistence,
+                    offlineInterfaceCache = offlineInterfaceCache
                 )
             }
         }
     )
 
-    // Flush any pending debounced saves immediately whenever app goes to background
+    // Flush any pending debounced saves immediately whenever app moves to background
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
@@ -384,8 +418,20 @@ private fun AuthenticatedAtelierShell(
     val optimisticFills by viewModel.optimisticFills.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val completionEvent by viewModel.completionEvent.collectAsStateWithLifecycle()
+    val packStates by offlineArtworkManager.packStates.collectAsStateWithLifecycle()
+    val interfaceConfig by viewModel.interfaceConfig.collectAsStateWithLifecycle()
+    val isUsingOfflineSnapshot by viewModel.isUsingOfflineSnapshot.collectAsStateWithLifecycle()
 
     val exploreGridState = rememberLazyGridState()
+    var downloadingArtwork by remember { mutableStateOf<Artwork?>(null) }
+
+    // Scan downloaded offline packs & sync fresh interface snapshot whenever internet returns
+    LaunchedEffect(currentUserId, isOnline, configuredRepo) {
+        offlineArtworkManager.scanExistingOfflinePacks(optimisticFills.keys)
+        if (isOnline) {
+            viewModel.refreshOfflineInterfaceWhenOnline(configuredRepo)
+        }
+    }
 
     // Restore last active tab & exact last opened artwork on reopen!
     var activeTab by remember(currentUserId) {
@@ -399,6 +445,11 @@ private fun AuthenticatedAtelierShell(
         mutableStateOf(validId)
     }
 
+    LaunchedEffect(activeArtworkId) {
+        val art = activeArtworkId?.let { ArtworkCatalog.getById(it) } ?: return@LaunchedEffect
+        offlineArtworkManager.ensureDownloadedAndPrewarmed(art)
+    }
+
     fun selectTab(tab: AtelierTab) {
         activeTab = tab
         sessionPersistence.setLastActiveTab(currentUserId, tab.name)
@@ -409,6 +460,28 @@ private fun AuthenticatedAtelierShell(
         sessionPersistence.setLastActiveArtworkId(currentUserId, artworkId)
     }
 
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    fun requestOpenArtwork(artwork: Artwork) {
+        if (downloadingArtwork != null) return
+        if (offlineArtworkManager.isDownloaded(artwork.id)) {
+            openArtwork(artwork.id)
+            return
+        }
+        downloadingArtwork = artwork
+        scope.launch {
+            val result = offlineArtworkManager.ensureDownloadedAndPrewarmed(artwork)
+            downloadingArtwork = null
+            result.onSuccess {
+                openArtwork(artwork.id)
+            }.onFailure { err ->
+                snackbarHostState.showSnackbar(
+                    err.localizedMessage ?: "Não foi possível salvar o desenho para jogar offline."
+                )
+            }
+        }
+    }
+
     fun closeArtwork() {
         viewModel.clearCompletionEvent()
         viewModel.flushPendingSaves()
@@ -416,7 +489,6 @@ private fun AuthenticatedAtelierShell(
         sessionPersistence.setLastActiveArtworkId(currentUserId, null)
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(toastMessage) {
         val msg = toastMessage
         if (msg != null) {
@@ -489,6 +561,7 @@ private fun AuthenticatedAtelierShell(
                     uiState = uiState,
                     isGuestMode = isGuestMode,
                     isDarkTheme = isDarkTheme,
+                    isOnline = isOnline && !isUsingOfflineSnapshot,
                     isTabletWidth = isTabletWidth,
                     hasUpdateBadge = hasUpdateBadge,
                     onToggleTheme = onToggleTheme,
@@ -680,13 +753,15 @@ private fun AuthenticatedAtelierShell(
                                         progressMap = state.progressMap,
                                         optimisticFills = optimisticFills,
                                         canClaimDaily = canClaimDaily,
+                                        packStates = packStates,
+                                        interfaceConfig = interfaceConfig,
                                         onSelectCategory = viewModel::selectCategory,
                                         onSelectDifficulty = viewModel::selectDifficulty,
                                         onSelectSubTheme = viewModel::selectSubTheme,
-                                        onOpenArtwork = { artwork -> openArtwork(artwork.id) },
+                                        onOpenArtwork = ::requestOpenArtwork,
                                         onUnlockArtwork = { artwork ->
                                             viewModel.unlockArtwork(artwork) {
-                                                openArtwork(artwork.id)
+                                                requestOpenArtwork(artwork)
                                             }
                                         },
                                         onOpenRewards = { selectTab(AtelierTab.REWARDS) },
@@ -698,7 +773,8 @@ private fun AuthenticatedAtelierShell(
                                     MyWorksScreen(
                                         progressMap = state.progressMap,
                                         optimisticFills = optimisticFills,
-                                        onOpenArtwork = { artwork -> openArtwork(artwork.id) },
+                                        packStates = packStates,
+                                        onOpenArtwork = ::requestOpenArtwork,
                                         onGoExplore = { selectTab(AtelierTab.EXPLORE) }
                                     )
                                 }
@@ -711,10 +787,10 @@ private fun AuthenticatedAtelierShell(
                                         onBuyHintPack = viewModel::buyHintPack,
                                         onUnlockArtwork = { artwork ->
                                             viewModel.unlockArtwork(artwork) {
-                                                openArtwork(artwork.id)
+                                                requestOpenArtwork(artwork)
                                             }
                                         },
-                                        onOpenArtwork = { artwork -> openArtwork(artwork.id) }
+                                        onOpenArtwork = ::requestOpenArtwork
                                     )
                                 }
                             }
@@ -724,6 +800,46 @@ private fun AuthenticatedAtelierShell(
             }
         }
     }
+
+    downloadingArtwork?.let { art ->
+        val dlState = packStates[art.id] as? OfflinePackState.Downloading
+        val progressFraction = (dlState?.progress ?: 0.25f).coerceIn(0f, 1f)
+        AlertDialog(
+            onDismissRequest = {},
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.CloudDownload,
+                    contentDescription = "Baixando desenho offline",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Preparando para uso offline") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Baixando \"${art.title}\" para abrir instantaneamente e jogar sem internet...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    LinearProgressIndicator(
+                        progress = { progressFraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .testTag("offline_download_progress")
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "${(progressFraction * 100).toInt()}% concluído",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {}
+        )
+    }
 }
 
 @Composable
@@ -731,6 +847,7 @@ private fun AtelierTopHeader(
     uiState: AtelierUiState,
     isGuestMode: Boolean,
     isDarkTheme: Boolean,
+    isOnline: Boolean,
     isTabletWidth: Boolean,
     hasUpdateBadge: Boolean,
     onToggleTheme: () -> Unit,
@@ -776,13 +893,40 @@ private fun AtelierTopHeader(
                                 )
                             }
                         }
+                        if (!isOnline) {
+                            Spacer(Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                modifier = Modifier.testTag("offline_mode_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CloudOff,
+                                        contentDescription = "Modo Offline",
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = "Offline",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                            }
+                        }
                     }
                     if (uiState is AtelierUiState.Ready) {
                         Text(
-                            text = if (isGuestMode) {
-                                "Salvo no aparelho"
-                            } else {
-                                "Olá, ${uiState.profile.displayName.substringBefore(" ")}!"
+                            text = when {
+                                isGuestMode && !isOnline -> "Offline • Salvo no aparelho"
+                                isGuestMode -> "Salvo no aparelho"
+                                !isOnline -> "Offline • Interface salva"
+                                else -> "Olá, ${uiState.profile.displayName.substringBefore(" ")}!"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
