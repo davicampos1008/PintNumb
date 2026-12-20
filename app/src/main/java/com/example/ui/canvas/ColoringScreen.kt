@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
@@ -182,19 +183,116 @@ private class BackingCanvasState(
     val canvas: android.graphics.Canvas,
     val imageBitmap: ImageBitmap,
     val solidFillPaint: Paint,
+    val hdFillPaint: Paint?,
+    val hdShadedBitmap: Bitmap?,
     val stampedIds: HashSet<Int>
 ) {
+    val hasHdShading: Boolean get() = hdFillPaint != null
+
     fun stampRegion(regionId: Int, vc: CanvasVectorCache) {
         if (regionId !in vc.regionPaths.indices) return
-        val colorNum = vc.regionColorNumbers[regionId]
-        val argb = if (colorNum in vc.colorArgbByNumber.indices) {
+        val shaded = hdFillPaint
+        if (shaded != null) {
+            canvas.drawPath(vc.regionPaths[regionId], shaded)
+        } else {
+            val colorNum = vc.regionColorNumbers[regionId]
+            val argb = if (colorNum in vc.colorArgbByNumber.indices) {
+                vc.colorArgbByNumber[colorNum]
+            } else {
+                android.graphics.Color.LTGRAY
+            }
+            solidFillPaint.color = argb
+            canvas.drawPath(vc.regionPaths[regionId], solidFillPaint)
+        }
+        stampedIds.add(regionId)
+    }
+}
+
+/**
+ * Builds a 1024x1024 Color-Locked Full-HD Light & Shadow texture:
+ * every pixel keeps 100% of its exact palette swatch hue/color (so blue NEVER paints gray),
+ * while carrying the original 1024x1024 illustration's crisp highlights, reflections, shadows,
+ * and fine HD edge definition.
+ */
+private fun buildColorLockedHdBitmap(
+    vc: CanvasVectorCache,
+    sourceFullHd: Bitmap
+): Bitmap {
+    val size = 1024
+    val totalPixels = size * size
+
+    // 1. Stamp exact swatch RGB per region without edge anti-alias bleeding
+    val swatchBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val swatchCanvas = android.graphics.Canvas(swatchBmp).apply {
+        scale(size / 1000f, size / 1000f)
+    }
+    val swatchPaint = Paint(0).apply {
+        isAntiAlias = false
+        style = Paint.Style.FILL_AND_STROKE
+        strokeWidth = 1.6f
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+    }
+    for (id in vc.regionPaths.indices) {
+        val colorNum = vc.regionColorNumbers[id]
+        swatchPaint.color = if (colorNum in vc.colorArgbByNumber.indices) {
             vc.colorArgbByNumber[colorNum]
         } else {
             android.graphics.Color.LTGRAY
         }
-        solidFillPaint.color = argb
-        canvas.drawPath(vc.regionPaths[regionId], solidFillPaint)
-        stampedIds.add(regionId)
+        swatchCanvas.drawPath(vc.regionPaths[id], swatchPaint)
+    }
+
+    val swatchPx = IntArray(totalPixels)
+    swatchBmp.getPixels(swatchPx, 0, size, 0, 0, size, size)
+    swatchBmp.recycle()
+
+    // 2. Read 1024x1024 original Full-HD artwork luminance for light/shadow & HD edge crispness
+    val origPx = IntArray(totalPixels)
+    val scaledTemp = if (sourceFullHd.width == size && sourceFullHd.height == size) {
+        sourceFullHd.getPixels(origPx, 0, size, 0, 0, size, size)
+        null
+    } else {
+        Bitmap.createScaledBitmap(sourceFullHd, size, size, true).also { scaled ->
+            scaled.getPixels(origPx, 0, size, 0, 0, size, size)
+        }
+    }
+    scaledTemp?.recycle()
+
+    // 3. Modulate each pixel's exact swatch RGB with original Full-HD light & shadow
+    for (i in 0 until totalPixels) {
+        val sp = swatchPx[i]
+        val op = origPx[i]
+        if ((sp ushr 24) == 0) {
+            swatchPx[i] = op or (0xFF shl 24)
+            continue
+        }
+        val sR = (sp ushr 16) and 0xFF
+        val sG = (sp ushr 8) and 0xFF
+        val sB = sp and 0xFF
+
+        val oR = (op ushr 16) and 0xFF
+        val oG = (op ushr 8) and 0xFF
+        val oB = op and 0xFF
+
+        val ySwatch = (77 * sR + 150 * sG + 29 * sB) ushr 8
+        val yOrig = (77 * oR + 150 * oG + 29 * oB) ushr 8
+        val deltaY = (yOrig - ySwatch).coerceIn(-68, 68)
+
+        // Multiplicative shading preserves exact hue & chroma; specular lift & shadow crisp restore HD polish
+        val factor = (1f + deltaY / 170f).coerceIn(0.62f, 1.35f)
+        val highlightLift = if (deltaY > 20) (deltaY - 20) * 0.50f else 0f
+        val shadowCrisp = if (deltaY < -30) (deltaY + 30) * 0.42f else 0f
+
+        val outR = (sR * factor + highlightLift + shadowCrisp).toInt().coerceIn(0, 255)
+        val outG = (sG * factor + highlightLift + shadowCrisp).toInt().coerceIn(0, 255)
+        val outB = (sB * factor + highlightLift + shadowCrisp).toInt().coerceIn(0, 255)
+
+        swatchPx[i] = (0xFF shl 24) or (outR shl 16) or (outG shl 8) or outB
+    }
+
+    return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
+        setPixels(swatchPx, 0, size, 0, 0, size, size)
     }
 }
 
@@ -649,14 +747,24 @@ fun ColoringScreen(
         }
     }
 
-    // Pre-build 1024x1024 backing bitmap & stamp initial saved progress with EXACT swatch colors OFF the main thread
+    // Pre-build 1024x1024 backing bitmap + Color-Locked HD Light & Shadow shader OFF the main thread
     var backingState by remember(artwork.id) { mutableStateOf<BackingCanvasState?>(null) }
     var backingRevision by remember(artwork.id) { mutableIntStateOf(0) }
 
-    LaunchedEffect(artwork.id, vectorCache) {
+    LaunchedEffect(artwork.id, vectorCache, loadedBitmap) {
         val vc = vectorCache ?: return@LaunchedEffect
-        if (backingState != null) return@LaunchedEffect
-        val initialIds = safeFilledRegions.toIntArray()
+        val existing = backingState
+        if (existing != null && (existing.hasHdShading || loadedBitmap == null)) return@LaunchedEffect
+        val initialIds = if (localFilledTotal > 0) {
+            ArrayList<Int>(localFilledTotal).apply {
+                for (i in localFilledMask.indices) {
+                    if (localFilledMask[i]) add(i)
+                }
+            }.toIntArray()
+        } else {
+            safeFilledRegions.toIntArray()
+        }
+        val sourceBmp = loadedBitmap?.asAndroidBitmap()
         val built = withContext(Dispatchers.Default) {
             val backingBmp = Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888)
             val backingCanvas = android.graphics.Canvas(backingBmp).apply {
@@ -668,11 +776,33 @@ fun ColoringScreen(
                 strokeJoin = Paint.Join.ROUND
                 strokeCap = Paint.Cap.ROUND
             }
+            val hdShaded = if (sourceBmp != null) {
+                runCatching { buildColorLockedHdBitmap(vc, sourceBmp) }.getOrNull()
+            } else {
+                null
+            }
+            val hdPaint = hdShaded?.let { shaded ->
+                val shaderMatrix = Matrix().apply {
+                    setScale(1000f / 1024f, 1000f / 1024f)
+                }
+                val bmpShader = BitmapShader(shaded, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                    setLocalMatrix(shaderMatrix)
+                }
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    style = Paint.Style.FILL_AND_STROKE
+                    strokeWidth = 0.72f
+                    strokeJoin = Paint.Join.ROUND
+                    strokeCap = Paint.Cap.ROUND
+                    shader = bmpShader
+                }
+            }
             val state = BackingCanvasState(
                 bitmap = backingBmp,
                 canvas = backingCanvas,
                 imageBitmap = backingBmp.asImageBitmap(),
                 solidFillPaint = fillPaint,
+                hdFillPaint = hdPaint,
+                hdShadedBitmap = hdShaded,
                 stampedIds = HashSet(initialIds.size * 2)
             )
             for (id in initialIds) {
@@ -818,7 +948,11 @@ fun ColoringScreen(
                     color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 2.dp
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (!hasExternalTopBanner) Modifier.statusBarsPadding() else Modifier)
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1817,27 +1951,40 @@ private fun CompletedActionBar(
                 FilledTonalButton(
                     onClick = onPlayTimelapse,
                     enabled = !isTimelapsePlaying,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.1f)
                         .height(48.dp)
                         .testTag("completed_timelapse_button")
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Timelapse")
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "Timelapse",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 OutlinedButton(
                     onClick = onRepaint,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("completed_repaint_button")
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Refazer")
+                    Text(
+                        text = "Refazer",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 Button(
                     onClick = onBackToGallery,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
@@ -1846,7 +1993,12 @@ private fun CompletedActionBar(
                         .height(48.dp)
                         .testTag("completed_gallery_button")
                 ) {
-                    Text("Galeria")
+                    Text(
+                        text = "Galeria",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

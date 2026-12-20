@@ -31,8 +31,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_disney_aloha_surf_cove,
-            colorCount = 22,
-            totalRegions = 197,
+            colorCount = 24,
+            totalRegions = 303,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -43,8 +43,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_disney_bamboo_blossom_temple,
-            colorCount = 22,
-            totalRegions = 210,
+            colorCount = 24,
+            totalRegions = 269,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -55,8 +55,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_disney_neverland_pirate_cove,
-            colorCount = 36,
-            totalRegions = 425,
+            colorCount = 40,
+            totalRegions = 493,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -67,8 +67,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_disney_balloon_house_clouds,
-            colorCount = 36,
-            totalRegions = 382,
+            colorCount = 40,
+            totalRegions = 416,
             inspirationTag = SUB_ANIMATION
         ),
         // ==================== LANÇAMENTOS DE HOJE: 40% CARROS + 60% DISNEY ====================
@@ -80,8 +80,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_car_crimson_track_racer,
-            colorCount = 22,
-            totalRegions = 187
+            colorCount = 24,
+            totalRegions = 294
         ),
         Artwork(
             id = "car_mint_coast_convertible",
@@ -91,8 +91,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_car_mint_coast_convertible,
-            colorCount = 22,
-            totalRegions = 225
+            colorCount = 24,
+            totalRegions = 345
         ),
         Artwork(
             id = "car_neon_tokyo_coupe",
@@ -102,8 +102,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_car_neon_tokyo_coupe,
-            colorCount = 36,
-            totalRegions = 524
+            colorCount = 40,
+            totalRegions = 551
         ),
         Artwork(
             id = "disney_savanna_sunrise",
@@ -113,8 +113,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_disney_savanna_sunrise,
-            colorCount = 22,
-            totalRegions = 245,
+            colorCount = 24,
+            totalRegions = 306,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -125,8 +125,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_disney_sky_lantern_lake,
-            colorCount = 30,
-            totalRegions = 401,
+            colorCount = 39,
+            totalRegions = 434,
             inspirationTag = SUB_FAIRYTALE
         ),
         // ==================== DESTAQUES GRÁTIS (TODAS AS CATEGORIAS & DIFICULDADES) ====================
@@ -138,8 +138,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_spider_skyline_1797506267675,
-            colorCount = 22,
-            totalRegions = 269,
+            colorCount = 24,
+            totalRegions = 347,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -150,8 +150,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_bat_signal_1797506267960,
-            colorCount = 21,
-            totalRegions = 211,
+            colorCount = 23,
+            totalRegions = 262,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -162,8 +162,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_wizard_owl_1797505264928,
-            colorCount = 22,
-            totalRegions = 211,
+            colorCount = 24,
+            totalRegions = 279,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -174,8 +174,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_reef_clownfish_1797505267656,
-            colorCount = 22,
-            totalRegions = 209,
+            colorCount = 24,
+            totalRegions = 244,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -186,8 +186,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_wolf_emblem_1797506410912,
-            colorCount = 21,
-            totalRegions = 210,
+            colorCount = 23,
+            totalRegions = 262,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -198,8 +198,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_mermaid_lagoon_1797505342607,
-            colorCount = 22,
-            totalRegions = 189,
+            colorCount = 24,
+            totalRegions = 290,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -210,8 +210,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_forest_fox_1797505345131,
-            colorCount = 22,
-            totalRegions = 294
+            colorCount = 24,
+            totalRegions = 362
         ),
         Artwork(
             id = "mandala_lotus_bloom",
@@ -221,8 +221,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_lotus_mandala_1797505372254,
-            colorCount = 21,
-            totalRegions = 590
+            colorCount = 18,
+            totalRegions = 451
         ),
         Artwork(
             id = "landscape_sunset_beach",
@@ -232,8 +232,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 0,
             drawableResId = R.drawable.art_sunset_beach_1797505417088,
-            colorCount = 21,
-            totalRegions = 187
+            colorCount = 23,
+            totalRegions = 296
         ),
         Artwork(
             id = "hero_amazon_warrior",
@@ -243,8 +243,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_amazon_warrior_1797506300391,
-            colorCount = 36,
-            totalRegions = 421,
+            colorCount = 40,
+            totalRegions = 497,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -255,8 +255,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_blood_wolf_1797505265820,
-            colorCount = 33,
-            totalRegions = 383,
+            colorCount = 36,
+            totalRegions = 440,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -267,8 +267,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_sorting_hat_1797505297271,
-            colorCount = 36,
-            totalRegions = 433,
+            colorCount = 40,
+            totalRegions = 489,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -279,8 +279,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_enchanted_rose_1797505299365,
-            colorCount = 35,
-            totalRegions = 413,
+            colorCount = 40,
+            totalRegions = 575,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -291,8 +291,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_star_robot_1797505324153,
-            colorCount = 36,
-            totalRegions = 398,
+            colorCount = 40,
+            totalRegions = 436,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -303,8 +303,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_monarch_butterfly_1797505372035,
-            colorCount = 36,
-            totalRegions = 518
+            colorCount = 40,
+            totalRegions = 540
         ),
         Artwork(
             id = "mandala_solar_eclipse",
@@ -314,8 +314,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_solar_mandala,
-            colorCount = 30,
-            totalRegions = 443
+            colorCount = 33,
+            totalRegions = 520
         ),
         Artwork(
             id = "landscape_fuji_blossom",
@@ -325,8 +325,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 0,
             drawableResId = R.drawable.art_fuji_blossom_1797505419433,
-            colorCount = 34,
-            totalRegions = 401
+            colorCount = 40,
+            totalRegions = 553
         ),
         Artwork(
             id = "hero_panther_throne",
@@ -336,8 +336,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 0,
             drawableResId = R.drawable.art_panther_throne_1797506361482,
-            colorCount = 52,
-            totalRegions = 885,
+            colorCount = 56,
+            totalRegions = 817,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -348,8 +348,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 0,
             drawableResId = R.drawable.art_magic_express_1797505445677,
-            colorCount = 52,
-            totalRegions = 776,
+            colorCount = 56,
+            totalRegions = 738,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -360,8 +360,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 0,
             drawableResId = R.drawable.art_enchanted_casita_1797506484940,
-            colorCount = 52,
-            totalRegions = 883,
+            colorCount = 56,
+            totalRegions = 769,
             inspirationTag = SUB_FAIRYTALE
         ),
 
@@ -374,8 +374,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 40,
             drawableResId = R.drawable.art_star_shield_1797506270171,
-            colorCount = 22,
-            totalRegions = 176,
+            colorCount = 23,
+            totalRegions = 238,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -386,8 +386,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 40,
             drawableResId = R.drawable.art_lightning_runner_1797506269669,
-            colorCount = 22,
-            totalRegions = 298,
+            colorCount = 24,
+            totalRegions = 391,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -398,8 +398,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 70,
             drawableResId = R.drawable.art_emerald_ring_1797506300475,
-            colorCount = 36,
-            totalRegions = 635,
+            colorCount = 40,
+            totalRegions = 662,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -410,8 +410,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 75,
             drawableResId = R.drawable.art_storm_hammer_1797506331732,
-            colorCount = 35,
-            totalRegions = 437,
+            colorCount = 40,
+            totalRegions = 546,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -422,8 +422,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 80,
             drawableResId = R.drawable.art_ocean_trident_1797506386757,
-            colorCount = 35,
-            totalRegions = 452,
+            colorCount = 39,
+            totalRegions = 479,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -434,8 +434,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 110,
             drawableResId = R.drawable.art_cosmos_gems_1797506331486,
-            colorCount = 52,
-            totalRegions = 884,
+            colorCount = 56,
+            totalRegions = 899,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -446,8 +446,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 120,
             drawableResId = R.drawable.art_sky_guardian_1797506331410,
-            colorCount = 52,
-            totalRegions = 851,
+            colorCount = 56,
+            totalRegions = 814,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -458,8 +458,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 130,
             drawableResId = R.drawable.art_mystic_portal_1797506362362,
-            colorCount = 50,
-            totalRegions = 828,
+            colorCount = 55,
+            totalRegions = 863,
             inspirationTag = SUB_HEROES
         ),
 
@@ -472,8 +472,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 40,
             drawableResId = R.drawable.art_golden_snitch_1797506364573,
-            colorCount = 22,
-            totalRegions = 177,
+            colorCount = 24,
+            totalRegions = 286,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -484,8 +484,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 45,
             drawableResId = R.drawable.art_broomstick_flight_1797506388654,
-            colorCount = 22,
-            totalRegions = 198,
+            colorCount = 24,
+            totalRegions = 268,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -496,8 +496,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 70,
             drawableResId = R.drawable.art_potion_shop_1797506390858,
-            colorCount = 35,
-            totalRegions = 453,
+            colorCount = 39,
+            totalRegions = 558,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -508,8 +508,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 80,
             drawableResId = R.drawable.art_patronus_stag_1797506389578,
-            colorCount = 32,
-            totalRegions = 464,
+            colorCount = 37,
+            totalRegions = 511,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -520,8 +520,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 85,
             drawableResId = R.drawable.art_wand_alley_1797506409267,
-            colorCount = 36,
-            totalRegions = 591,
+            colorCount = 40,
+            totalRegions = 693,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -532,8 +532,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 110,
             drawableResId = R.drawable.art_wizard_castle_1797505321859,
-            colorCount = 45,
-            totalRegions = 744,
+            colorCount = 52,
+            totalRegions = 716,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -544,8 +544,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 125,
             drawableResId = R.drawable.art_great_hall_1797506413042,
-            colorCount = 52,
-            totalRegions = 1002,
+            colorCount = 56,
+            totalRegions = 889,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -556,8 +556,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 135,
             drawableResId = R.drawable.art_phoenix_library_1797506409544,
-            colorCount = 45,
-            totalRegions = 930,
+            colorCount = 51,
+            totalRegions = 875,
             inspirationTag = SUB_MAGIC
         ),
 
@@ -570,8 +570,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 40,
             drawableResId = R.drawable.art_wolf_moon_paw_1797506437105,
-            colorCount = 21,
-            totalRegions = 240,
+            colorCount = 24,
+            totalRegions = 328,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -582,8 +582,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 45,
             drawableResId = R.drawable.art_wolf_misty_pup_1797506437468,
-            colorCount = 20,
-            totalRegions = 187,
+            colorCount = 22,
+            totalRegions = 279,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -594,8 +594,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 70,
             drawableResId = R.drawable.art_wolf_amber_eyes_1797506439240,
-            colorCount = 19,
-            totalRegions = 426,
+            colorCount = 28,
+            totalRegions = 523,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -606,8 +606,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 80,
             drawableResId = R.drawable.art_wolf_forest_trail_1797506438616,
-            colorCount = 28,
-            totalRegions = 403,
+            colorCount = 34,
+            totalRegions = 537,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -618,8 +618,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 115,
             drawableResId = R.drawable.art_blue_wolf_1797505298053,
-            colorCount = 38,
-            totalRegions = 632,
+            colorCount = 50,
+            totalRegions = 660,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -630,8 +630,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 120,
             drawableResId = R.drawable.art_wolf_eclipse_1797506458295,
-            colorCount = 42,
-            totalRegions = 661,
+            colorCount = 52,
+            totalRegions = 652,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -642,8 +642,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 125,
             drawableResId = R.drawable.art_wolf_hunter_1797506459809,
-            colorCount = 43,
-            totalRegions = 828,
+            colorCount = 48,
+            totalRegions = 800,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -654,8 +654,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 140,
             drawableResId = R.drawable.art_kitsune_flame_1797506459325,
-            colorCount = 52,
-            totalRegions = 798,
+            colorCount = 56,
+            totalRegions = 827,
             inspirationTag = SUB_WOLVES
         ),
 
@@ -668,8 +668,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 40,
             drawableResId = R.drawable.art_glass_slipper_1797506459797,
-            colorCount = 22,
-            totalRegions = 232,
+            colorCount = 24,
+            totalRegions = 315,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -680,8 +680,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 45,
             drawableResId = R.drawable.art_poison_apple_1797506483420,
-            colorCount = 22,
-            totalRegions = 331,
+            colorCount = 24,
+            totalRegions = 381,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -692,8 +692,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 70,
             drawableResId = R.drawable.art_lantern_castle_1797505268331,
-            colorCount = 36,
-            totalRegions = 370,
+            colorCount = 40,
+            totalRegions = 512,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -704,8 +704,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 75,
             drawableResId = R.drawable.art_arabian_carpet_1797505446512,
-            colorCount = 34,
-            totalRegions = 418,
+            colorCount = 39,
+            totalRegions = 497,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -716,8 +716,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 85,
             drawableResId = R.drawable.art_island_voyager_1797506510131,
-            colorCount = 36,
-            totalRegions = 429,
+            colorCount = 40,
+            totalRegions = 514,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -728,8 +728,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 110,
             drawableResId = R.drawable.art_savanna_kingdom_1797505416685,
-            colorCount = 50,
-            totalRegions = 692,
+            colorCount = 55,
+            totalRegions = 662,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -740,8 +740,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 125,
             drawableResId = R.drawable.art_ice_palace_1797505419435,
-            colorCount = 51,
-            totalRegions = 858,
+            colorCount = 56,
+            totalRegions = 825,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -752,8 +752,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 140,
             drawableResId = R.drawable.art_wonderland_tea_1797506487323,
-            colorCount = 52,
-            totalRegions = 1150,
+            colorCount = 56,
+            totalRegions = 961,
             inspirationTag = SUB_FAIRYTALE
         ),
 
@@ -766,8 +766,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 40,
             drawableResId = R.drawable.art_balloon_house_1797505322414,
-            colorCount = 22,
-            totalRegions = 275,
+            colorCount = 24,
+            totalRegions = 322,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -778,8 +778,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 45,
             drawableResId = R.drawable.art_magic_doors_1797506509452,
-            colorCount = 21,
-            totalRegions = 236,
+            colorCount = 22,
+            totalRegions = 312,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -790,8 +790,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 50,
             drawableResId = R.drawable.art_space_ranger_1797506510266,
-            colorCount = 21,
-            totalRegions = 255,
+            colorCount = 23,
+            totalRegions = 332,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -802,8 +802,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 75,
             drawableResId = R.drawable.art_paris_chef_1797506511578,
-            colorCount = 35,
-            totalRegions = 555,
+            colorCount = 39,
+            totalRegions = 585,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -814,8 +814,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 80,
             drawableResId = R.drawable.art_race_car_1797506566121,
-            colorCount = 36,
-            totalRegions = 454,
+            colorCount = 40,
+            totalRegions = 527,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -826,8 +826,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 120,
             drawableResId = R.drawable.art_marigold_guitar_1797505345092,
-            colorCount = 52,
-            totalRegions = 699,
+            colorCount = 56,
+            totalRegions = 705,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -838,8 +838,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 130,
             drawableResId = R.drawable.art_emotion_orbs_1797506566405,
-            colorCount = 52,
-            totalRegions = 1254,
+            colorCount = 55,
+            totalRegions = 1012,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -850,8 +850,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 135,
             drawableResId = R.drawable.art_italian_coast_1797506566485,
-            colorCount = 52,
-            totalRegions = 816,
+            colorCount = 56,
+            totalRegions = 752,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -862,8 +862,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 145,
             drawableResId = R.drawable.art_highland_bear_1797506568201,
-            colorCount = 52,
-            totalRegions = 669,
+            colorCount = 56,
+            totalRegions = 784,
             inspirationTag = SUB_ANIMATION
         ),
 
@@ -876,8 +876,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 40,
             drawableResId = R.drawable.art_baby_panda_1797506591831,
-            colorCount = 22,
-            totalRegions = 270
+            colorCount = 24,
+            totalRegions = 328
         ),
         Artwork(
             id = "animal_sleepy_koala",
@@ -887,8 +887,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 45,
             drawableResId = R.drawable.art_sleepy_koala_1797506594196,
-            colorCount = 22,
-            totalRegions = 258
+            colorCount = 24,
+            totalRegions = 360
         ),
         Artwork(
             id = "animal_starlight_whale",
@@ -898,8 +898,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 115,
             drawableResId = R.drawable.art_starlight_whale_1797505371698,
-            colorCount = 51,
-            totalRegions = 682
+            colorCount = 56,
+            totalRegions = 864
         ),
         Artwork(
             id = "mandala_sakura_zen",
@@ -909,8 +909,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 65,
             drawableResId = R.drawable.art_sakura_mandala,
-            colorCount = 27,
-            totalRegions = 440
+            colorCount = 31,
+            totalRegions = 436
         ),
         Artwork(
             id = "mandala_peacock_royal",
@@ -920,8 +920,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 110,
             drawableResId = R.drawable.art_peacock_mandala_1797505373070,
-            colorCount = 51,
-            totalRegions = 1483
+            colorCount = 47,
+            totalRegions = 1114
         ),
         Artwork(
             id = "mandala_cosmic_prism",
@@ -931,8 +931,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 125,
             drawableResId = R.drawable.art_cosmic_mandala,
-            colorCount = 47,
-            totalRegions = 796
+            colorCount = 45,
+            totalRegions = 848
         ),
         Artwork(
             id = "landscape_aurora_cabin",
@@ -942,8 +942,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 120,
             drawableResId = R.drawable.art_aurora_cabin_1797505447370,
-            colorCount = 51,
-            totalRegions = 646
+            colorCount = 55,
+            totalRegions = 704
         ),
 
         // ==================== NOVA COLEÇÃO FULL HD EXPANDIDA (123 TELAS) ====================,
@@ -955,8 +955,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 50,
             drawableResId = R.drawable.art_emerald_archers_watch,
-            colorCount = 22,
-            totalRegions = 206,
+            colorCount = 23,
+            totalRegions = 252,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -967,8 +967,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 80,
             drawableResId = R.drawable.art_iron_workshop,
-            colorCount = 34,
-            totalRegions = 467,
+            colorCount = 40,
+            totalRegions = 526,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -979,8 +979,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 85,
             drawableResId = R.drawable.art_gotham_rooftop,
-            colorCount = 35,
-            totalRegions = 554,
+            colorCount = 40,
+            totalRegions = 560,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -991,8 +991,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 90,
             drawableResId = R.drawable.art_cyber_speed_arena,
-            colorCount = 36,
-            totalRegions = 682,
+            colorCount = 40,
+            totalRegions = 698,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -1003,8 +1003,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 130,
             drawableResId = R.drawable.art_scarlet_nexus_magic,
-            colorCount = 51,
-            totalRegions = 944,
+            colorCount = 53,
+            totalRegions = 807,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -1015,8 +1015,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 145,
             drawableResId = R.drawable.art_mirror_dimension_bridge,
-            colorCount = 52,
-            totalRegions = 1167,
+            colorCount = 54,
+            totalRegions = 1003,
             inspirationTag = SUB_HEROES
         ),
         Artwork(
@@ -1027,8 +1027,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 50,
             drawableResId = R.drawable.art_hogwarts_greenhouse,
-            colorCount = 22,
-            totalRegions = 400,
+            colorCount = 24,
+            totalRegions = 473,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -1040,7 +1040,7 @@ object ArtworkCatalog {
             unlockCost = 80,
             drawableResId = R.drawable.art_marauder_stag_oak,
             colorCount = 32,
-            totalRegions = 448,
+            totalRegions = 496,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -1051,8 +1051,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 85,
             drawableResId = R.drawable.art_quidditch_cup_tent,
-            colorCount = 36,
-            totalRegions = 452,
+            colorCount = 40,
+            totalRegions = 509,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -1063,8 +1063,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 125,
             drawableResId = R.drawable.art_forbidden_treehouse,
-            colorCount = 50,
-            totalRegions = 852,
+            colorCount = 54,
+            totalRegions = 788,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -1075,8 +1075,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 140,
             drawableResId = R.drawable.art_astronomy_tower_orrery,
-            colorCount = 52,
-            totalRegions = 866,
+            colorCount = 54,
+            totalRegions = 739,
             inspirationTag = SUB_MAGIC
         ),
         Artwork(
@@ -1087,8 +1087,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 50,
             drawableResId = R.drawable.art_werewolf_locker_hall,
-            colorCount = 19,
-            totalRegions = 161,
+            colorCount = 18,
+            totalRegions = 228,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -1099,8 +1099,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 80,
             drawableResId = R.drawable.art_banshee_moon_lake,
-            colorCount = 27,
-            totalRegions = 388,
+            colorCount = 36,
+            totalRegions = 442,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -1111,8 +1111,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 85,
             drawableResId = R.drawable.art_triskelion_forest_shrine,
-            colorCount = 18,
-            totalRegions = 330,
+            colorCount = 23,
+            totalRegions = 435,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -1123,8 +1123,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 125,
             drawableResId = R.drawable.art_silver_pack_ridge,
-            colorCount = 46,
-            totalRegions = 646,
+            colorCount = 47,
+            totalRegions = 593,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -1135,8 +1135,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 140,
             drawableResId = R.drawable.art_pack_sanctuary_vault,
-            colorCount = 46,
-            totalRegions = 789,
+            colorCount = 48,
+            totalRegions = 732,
             inspirationTag = SUB_WOLVES
         ),
         Artwork(
@@ -1147,8 +1147,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 50,
             drawableResId = R.drawable.art_disney_bayou_boat,
-            colorCount = 20,
-            totalRegions = 219,
+            colorCount = 23,
+            totalRegions = 288,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -1159,8 +1159,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 85,
             drawableResId = R.drawable.art_disney_floating_lanterns,
-            colorCount = 33,
-            totalRegions = 378,
+            colorCount = 38,
+            totalRegions = 407,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -1171,8 +1171,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 130,
             drawableResId = R.drawable.art_disney_pumpkin_carriage,
-            colorCount = 52,
-            totalRegions = 898,
+            colorCount = 54,
+            totalRegions = 800,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -1183,8 +1183,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 140,
             drawableResId = R.drawable.art_disney_coral_palace,
-            colorCount = 52,
-            totalRegions = 999,
+            colorCount = 53,
+            totalRegions = 821,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -1195,8 +1195,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 50,
             drawableResId = R.drawable.art_pixar_balloon_sky,
-            colorCount = 22,
-            totalRegions = 282,
+            colorCount = 24,
+            totalRegions = 370,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -1207,8 +1207,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 80,
             drawableResId = R.drawable.art_pixar_jazz_cat,
-            colorCount = 36,
-            totalRegions = 526,
+            colorCount = 39,
+            totalRegions = 574,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -1219,8 +1219,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 90,
             drawableResId = R.drawable.art_pixar_coral_submarine,
-            colorCount = 36,
-            totalRegions = 613,
+            colorCount = 39,
+            totalRegions = 596,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -1231,8 +1231,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 135,
             drawableResId = R.drawable.art_pixar_floating_bakery,
-            colorCount = 52,
-            totalRegions = 921,
+            colorCount = 56,
+            totalRegions = 780,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -1243,8 +1243,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 40,
             drawableResId = R.drawable.art_red_panda,
-            colorCount = 21,
-            totalRegions = 204
+            colorCount = 24,
+            totalRegions = 286
         ),
         Artwork(
             id = "animal_golden_retriever",
@@ -1254,8 +1254,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 45,
             drawableResId = R.drawable.art_golden_retriever_garden,
-            colorCount = 22,
-            totalRegions = 294
+            colorCount = 24,
+            totalRegions = 333
         ),
         Artwork(
             id = "animal_toucan_jungle",
@@ -1265,8 +1265,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 50,
             drawableResId = R.drawable.art_toucan_jungle,
-            colorCount = 22,
-            totalRegions = 251
+            colorCount = 24,
+            totalRegions = 346
         ),
         Artwork(
             id = "animal_hummingbird_hibiscus",
@@ -1276,8 +1276,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 70,
             drawableResId = R.drawable.art_hummingbird_hibiscus,
-            colorCount = 36,
-            totalRegions = 527
+            colorCount = 40,
+            totalRegions = 607
         ),
         Artwork(
             id = "animal_coral_sea_turtle",
@@ -1287,8 +1287,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 75,
             drawableResId = R.drawable.art_coral_sea_turtle,
-            colorCount = 36,
-            totalRegions = 418
+            colorCount = 40,
+            totalRegions = 458
         ),
         Artwork(
             id = "animal_arctic_fox_aurora",
@@ -1298,8 +1298,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 80,
             drawableResId = R.drawable.art_arctic_fox_aurora,
-            colorCount = 32,
-            totalRegions = 412
+            colorCount = 38,
+            totalRegions = 502
         ),
         Artwork(
             id = "animal_koi_pond",
@@ -1309,8 +1309,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 85,
             drawableResId = R.drawable.art_koi_dragonfly_pond,
-            colorCount = 36,
-            totalRegions = 601
+            colorCount = 39,
+            totalRegions = 641
         ),
         Artwork(
             id = "animal_snow_leopard",
@@ -1320,8 +1320,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 115,
             drawableResId = R.drawable.art_snow_leopard,
-            colorCount = 51,
-            totalRegions = 914
+            colorCount = 56,
+            totalRegions = 828
         ),
         Artwork(
             id = "animal_golden_stag",
@@ -1331,8 +1331,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 120,
             drawableResId = R.drawable.art_golden_stag_meadow,
-            colorCount = 52,
-            totalRegions = 823
+            colorCount = 56,
+            totalRegions = 763
         ),
         Artwork(
             id = "animal_scarlet_macaw",
@@ -1342,8 +1342,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 130,
             drawableResId = R.drawable.art_scarlet_macaw_canopy,
-            colorCount = 52,
-            totalRegions = 1010
+            colorCount = 56,
+            totalRegions = 887
         ),
         Artwork(
             id = "animal_emerald_peacock",
@@ -1353,8 +1353,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 140,
             drawableResId = R.drawable.art_emerald_peacock_garden,
-            colorCount = 52,
-            totalRegions = 1144
+            colorCount = 55,
+            totalRegions = 969
         ),
         Artwork(
             id = "mandala_butterfly_garden",
@@ -1364,8 +1364,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 40,
             drawableResId = R.drawable.art_butterfly_mandala,
-            colorCount = 20,
-            totalRegions = 303
+            colorCount = 23,
+            totalRegions = 453
         ),
         Artwork(
             id = "mandala_sunflower_gold",
@@ -1375,8 +1375,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 45,
             drawableResId = R.drawable.art_sunflower_mandala,
-            colorCount = 20,
-            totalRegions = 347
+            colorCount = 22,
+            totalRegions = 407
         ),
         Artwork(
             id = "mandala_ocean_pearls",
@@ -1386,8 +1386,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 50,
             drawableResId = R.drawable.art_ocean_mandala,
-            colorCount = 20,
-            totalRegions = 294
+            colorCount = 21,
+            totalRegions = 369
         ),
         Artwork(
             id = "mandala_celtic_emerald",
@@ -1397,8 +1397,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 70,
             drawableResId = R.drawable.art_celtic_mandala,
-            colorCount = 26,
-            totalRegions = 471
+            colorCount = 30,
+            totalRegions = 569
         ),
         Artwork(
             id = "mandala_tulip_vitral",
@@ -1408,8 +1408,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 75,
             drawableResId = R.drawable.art_tulip_stained_mandala,
-            colorCount = 35,
-            totalRegions = 733
+            colorCount = 40,
+            totalRegions = 781
         ),
         Artwork(
             id = "mandala_moon_wolf",
@@ -1419,8 +1419,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 85,
             drawableResId = R.drawable.art_moon_wolf_mandala,
-            colorCount = 28,
-            totalRegions = 475
+            colorCount = 32,
+            totalRegions = 460
         ),
         Artwork(
             id = "mandala_gemstone_crown",
@@ -1430,8 +1430,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 115,
             drawableResId = R.drawable.art_gemstone_mandala,
-            colorCount = 47,
-            totalRegions = 1127
+            colorCount = 48,
+            totalRegions = 957
         ),
         Artwork(
             id = "mandala_rose_mosaic",
@@ -1441,8 +1441,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 125,
             drawableResId = R.drawable.art_rose_mosaic_mandala,
-            colorCount = 49,
-            totalRegions = 1093
+            colorCount = 54,
+            totalRegions = 979
         ),
         Artwork(
             id = "mandala_jade_dragon",
@@ -1452,8 +1452,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 140,
             drawableResId = R.drawable.art_jade_dragon_mandala,
-            colorCount = 48,
-            totalRegions = 854
+            colorCount = 47,
+            totalRegions = 794
         ),
         Artwork(
             id = "landscape_venice_canal",
@@ -1463,8 +1463,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 40,
             drawableResId = R.drawable.art_venice_canal,
-            colorCount = 22,
-            totalRegions = 303
+            colorCount = 24,
+            totalRegions = 368
         ),
         Artwork(
             id = "landscape_lavender_windmill",
@@ -1474,8 +1474,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 45,
             drawableResId = R.drawable.art_lavender_windmill,
-            colorCount = 22,
-            totalRegions = 262
+            colorCount = 24,
+            totalRegions = 347
         ),
         Artwork(
             id = "landscape_santorini_sunset",
@@ -1485,8 +1485,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 50,
             drawableResId = R.drawable.art_santorini_sunset,
-            colorCount = 22,
-            totalRegions = 307
+            colorCount = 24,
+            totalRegions = 338
         ),
         Artwork(
             id = "landscape_balloon_valley",
@@ -1496,8 +1496,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 70,
             drawableResId = R.drawable.art_balloon_valley,
-            colorCount = 36,
-            totalRegions = 597
+            colorCount = 40,
+            totalRegions = 644
         ),
         Artwork(
             id = "landscape_autumn_lighthouse",
@@ -1507,8 +1507,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 75,
             drawableResId = R.drawable.art_autumn_lighthouse,
-            colorCount = 36,
-            totalRegions = 412
+            colorCount = 38,
+            totalRegions = 479
         ),
         Artwork(
             id = "landscape_cherry_tea_garden",
@@ -1518,8 +1518,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 80,
             drawableResId = R.drawable.art_cherry_tea_garden,
-            colorCount = 36,
-            totalRegions = 495
+            colorCount = 40,
+            totalRegions = 559
         ),
         Artwork(
             id = "landscape_lavender_cottage_hill",
@@ -1529,8 +1529,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 85,
             drawableResId = R.drawable.art_lavender_cottage_hill,
-            colorCount = 36,
-            totalRegions = 412
+            colorCount = 40,
+            totalRegions = 481
         ),
         Artwork(
             id = "landscape_alpine_lake_train",
@@ -1540,8 +1540,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 115,
             drawableResId = R.drawable.art_alpine_lake_train,
-            colorCount = 52,
-            totalRegions = 706
+            colorCount = 53,
+            totalRegions = 654
         ),
         Artwork(
             id = "landscape_desert_canyon_stars",
@@ -1551,8 +1551,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 125,
             drawableResId = R.drawable.art_desert_canyon_stars,
-            colorCount = 51,
-            totalRegions = 747
+            colorCount = 55,
+            totalRegions = 735
         ),
         Artwork(
             id = "landscape_enchanted_waterfall",
@@ -1562,8 +1562,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 130,
             drawableResId = R.drawable.art_enchanted_waterfall_meadow,
-            colorCount = 52,
-            totalRegions = 1183
+            colorCount = 56,
+            totalRegions = 948
         ),
         Artwork(
             id = "landscape_amalfi_terrace",
@@ -1573,8 +1573,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 135,
             drawableResId = R.drawable.art_amalfi_lemon_terrace,
-            colorCount = 52,
-            totalRegions = 821
+            colorCount = 55,
+            totalRegions = 766
         ),
         // ==================== COLEÇÃO CARROS & CONTOS DISNEY (LANÇAMENTOS) ====================
         Artwork(
@@ -1585,8 +1585,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 95,
             drawableResId = R.drawable.art_car_alpine_rally_garage,
-            colorCount = 50,
-            totalRegions = 826
+            colorCount = 54,
+            totalRegions = 755
         ),
         Artwork(
             id = "disney_pacific_outrigger",
@@ -1596,8 +1596,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.EASY,
             unlockCost = 40,
             drawableResId = R.drawable.art_disney_pacific_outrigger,
-            colorCount = 22,
-            totalRegions = 256,
+            colorCount = 24,
+            totalRegions = 306,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -1608,8 +1608,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.MEDIUM,
             unlockCost = 75,
             drawableResId = R.drawable.art_disney_woodland_cottage,
-            colorCount = 36,
-            totalRegions = 591,
+            colorCount = 38,
+            totalRegions = 582,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -1620,8 +1620,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 110,
             drawableResId = R.drawable.art_disney_rose_library,
-            colorCount = 50,
-            totalRegions = 921,
+            colorCount = 55,
+            totalRegions = 995,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -1632,8 +1632,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 120,
             drawableResId = R.drawable.art_disney_frost_aurora,
-            colorCount = 52,
-            totalRegions = 876,
+            colorCount = 56,
+            totalRegions = 899,
             inspirationTag = SUB_FAIRYTALE
         ),
         Artwork(
@@ -1644,8 +1644,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 95,
             drawableResId = R.drawable.art_disney_fiesta_marigold_bridge,
-            colorCount = 52,
-            totalRegions = 772,
+            colorCount = 55,
+            totalRegions = 755,
             inspirationTag = SUB_ANIMATION
         ),
         Artwork(
@@ -1656,8 +1656,8 @@ object ArtworkCatalog {
             difficulty = Difficulty.HARD,
             unlockCost = 110,
             drawableResId = R.drawable.art_disney_olympus_cloud_temple,
-            colorCount = 52,
-            totalRegions = 530,
+            colorCount = 56,
+            totalRegions = 557,
             inspirationTag = SUB_FAIRYTALE
         )
     )

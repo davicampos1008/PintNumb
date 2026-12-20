@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -564,6 +565,7 @@ private fun AuthenticatedAtelierShell(
                     isDarkTheme = isDarkTheme,
                     isOnline = isOnline && !isUsingOfflineSnapshot,
                     isTabletWidth = isTabletWidth,
+                    hasExternalTopBanner = hasExternalTopBanner,
                     hasUpdateBadge = hasUpdateBadge,
                     onToggleTheme = onToggleTheme,
                     onOpenUpdateSettings = onOpenUpdateSettings,
@@ -850,6 +852,7 @@ private fun AtelierTopHeader(
     isDarkTheme: Boolean,
     isOnline: Boolean,
     isTabletWidth: Boolean,
+    hasExternalTopBanner: Boolean,
     hasUpdateBadge: Boolean,
     onToggleTheme: () -> Unit,
     onOpenUpdateSettings: () -> Unit,
@@ -860,7 +863,11 @@ private fun AtelierTopHeader(
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 2.dp
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (!hasExternalTopBanner) Modifier.statusBarsPadding() else Modifier)
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

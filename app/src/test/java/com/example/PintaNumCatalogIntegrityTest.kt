@@ -90,8 +90,8 @@ class PintaNumCatalogIntegrityTest {
                     }
                     val areaPct = kotlin.math.abs(netSignedArea) / 10000.0
                     assertTrue(
-                        "Region $id in ${art.id} is too large (${"%.1f".format(areaPct)}% > 10%)",
-                        areaPct <= 10.0
+                        "Region $id in ${art.id} is too large (${"%.1f".format(areaPct)}% > 3.5%)",
+                        areaPct <= 3.5
                     )
                 }
             }
