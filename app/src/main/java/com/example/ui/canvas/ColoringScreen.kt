@@ -187,20 +187,22 @@ private class HdShadingOverlayState(
 )
 
 /**
- * Builds a 1024x1024 transparent-centered Full-HD Light & Shadow overlay:
- * - Preserves 100% of the original Full-HD illustration's highlights, reflections, shadows, and depth.
- * - Uses pure exact-fill region ownership (NO stroke inflation) + a smooth 2px interior border fade
- *   so bilinear texture sampling NEVER bleeds dark halos or neighbor colors across vector borders,
- *   even at 10x zoom.
+ * Builds a silky, zero-pixelation interior Light & Shadow Fade overlay (`256x256` masked Gaussian fade
+ * bilinearly filtered inside crisp vector paths):
+ * - Completely excludes WebP block noise and dark edge-outline pixels near region borders.
+ * - Uses masked normalized Gaussian blur STRICTLY within each region (`idPx == rid`) so neighbor
+ *   colors or outlines NEVER bleed across borders.
+ * - Smoothly fades out at boundaries and dissolves subtle shading across painted areas without any
+ *   pixelated squares or jagged halos even at 10x zoom.
  */
 private fun buildHdShadingOverlayBitmap(
     vc: CanvasVectorCache,
     sourceFullHd: Bitmap
 ): Bitmap {
-    val size = 1024
+    val size = 256
     val totalPixels = size * size
 
-    // 1. Stamp exact 1-based region IDs with pure FILL (zero stroke bleed into neighbors!)
+    // 1. Rasterize exact region IDs (1-based) on 256x256 fade grid with pure FILL
     val idBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val idCanvas = android.graphics.Canvas(idBmp).apply {
         scale(size / 1000f, size / 1000f)
@@ -213,119 +215,139 @@ private fun buildHdShadingOverlayBitmap(
         idPaint.color = (0xFF shl 24) or ((id + 1) and 0x00FFFFFF)
         idCanvas.drawPath(vc.regionPaths[id], idPaint)
     }
-
     val idPx = IntArray(totalPixels)
     idBmp.getPixels(idPx, 0, size, 0, 0, size, size)
     idBmp.recycle()
 
-    // 2. Compute 3-level interior distance from region boundaries (0 = seam, 1..2 = smooth fade, 3 = full HD)
-    val dist = ByteArray(totalPixels) { 3 }
+    // 2. Identify border pixels so boundary ink/compression never leaks into the smooth interior fade
+    val isBorder = BooleanArray(totalPixels)
     for (y in 0 until size) {
         val row = y * size
         for (x in 0 until size) {
             val i = row + x
             val rid = idPx[i]
-            if (rid == 0) {
-                dist[i] = 0
-                continue
-            }
-            val isEdge = (x > 0 && idPx[i - 1] != rid) ||
+            if (rid == 0 ||
+                (x > 0 && idPx[i - 1] != rid) ||
                 (x < size - 1 && idPx[i + 1] != rid) ||
                 (y > 0 && idPx[i - size] != rid) ||
                 (y < size - 1 && idPx[i + size] != rid)
-            if (isEdge) dist[i] = 0
-        }
-    }
-    for (y in 1 until size - 1) {
-        val row = y * size
-        for (x in 1 until size - 1) {
-            val i = row + x
-            if (dist[i].toInt() == 3 &&
-                (dist[i - 1].toInt() == 0 || dist[i + 1].toInt() == 0 ||
-                    dist[i - size].toInt() == 0 || dist[i + size].toInt() == 0)
             ) {
-                dist[i] = 1
-            }
-        }
-    }
-    for (y in 1 until size - 1) {
-        val row = y * size
-        for (x in 1 until size - 1) {
-            val i = row + x
-            if (dist[i].toInt() == 3 &&
-                (dist[i - 1].toInt() == 1 || dist[i + 1].toInt() == 1 ||
-                    dist[i - size].toInt() == 1 || dist[i + size].toInt() == 1)
-            ) {
-                dist[i] = 2
+                isBorder[i] = true
             }
         }
     }
 
-    // 3. Read 1024x1024 original Full-HD artwork pixels for luminance light & shadow extraction
+    // 3. Downsample original Full-HD artwork cleanly to 256x256 for low-frequency lighting capture
+    val downBmp = Bitmap.createScaledBitmap(sourceFullHd, size, size, true)
     val origPx = IntArray(totalPixels)
-    val scaledTemp = if (sourceFullHd.width == size && sourceFullHd.height == size) {
-        sourceFullHd.getPixels(origPx, 0, size, 0, 0, size, size)
-        null
-    } else {
-        Bitmap.createScaledBitmap(sourceFullHd, size, size, true).also { scaled ->
-            scaled.getPixels(origPx, 0, size, 0, 0, size, size)
-        }
+    downBmp.getPixels(origPx, 0, size, 0, 0, size, size)
+    if (downBmp !== sourceFullHd) {
+        downBmp.recycle()
     }
-    scaledTemp?.recycle()
 
-    // 4. Produce pure transparent-centered light & shadow overlay (alpha = 0 on all region boundaries)
-    val outPx = IntArray(totalPixels)
+    // 4. Compute raw signed delta luminance relative to swatch luminance strictly on interior pixels
+    val rawDelta = FloatArray(totalPixels)
     val regionCount = vc.regionColorNumbers.size
     val colorArgbByNumber = vc.colorArgbByNumber
     val regionColorNumbers = vc.regionColorNumbers
 
     for (i in 0 until totalPixels) {
-        val d = dist[i].toInt()
-        if (d == 0) continue // 100% transparent right at border -> ZERO cross-border halo/bleed!
-
+        if (isBorder[i]) continue
         val encoded = idPx[i] and 0x00FFFFFF
         if (encoded <= 0 || encoded > regionCount) continue
-        val regionId = encoded - 1
-        val colorNum = regionColorNumbers[regionId]
-        val swatchArgb = if (colorNum in colorArgbByNumber.indices) {
-            colorArgbByNumber[colorNum]
-        } else {
-            continue
-        }
+        val colorNum = regionColorNumbers[encoded - 1]
+        val swatchArgb = if (colorNum in colorArgbByNumber.indices) colorArgbByNumber[colorNum] else continue
 
         val sR = (swatchArgb ushr 16) and 0xFF
         val sG = (swatchArgb ushr 8) and 0xFF
         val sB = swatchArgb and 0xFF
-
         val op = origPx[i]
         val oR = (op ushr 16) and 0xFF
         val oG = (op ushr 8) and 0xFF
         val oB = op and 0xFF
 
-        val ySwatch = (77 * sR + 150 * sG + 29 * sB) ushr 8
-        val yOrig = (77 * oR + 150 * oG + 29 * oB) ushr 8
-        val rawDelta = (yOrig - ySwatch).coerceIn(-76, 76)
+        val ySwatch = (77 * sR + 150 * sG + 29 * sB) / 256f
+        val yOrig = (77 * oR + 150 * oG + 29 * oB) / 256f
+        rawDelta[i] = (yOrig - ySwatch).coerceIn(-64f, 64f)
+    }
 
-        val fade = when (d) {
-            1 -> 0.28f
-            2 -> 0.68f
-            else -> 1.0f
+    // 5. Masked Normalized Separable Gaussian Blur (radius = 4 on 256px = ~16px silky airbrush fade on 1024px)
+    //    Strictly averages pixels belonging to the EXACT same regionId (0% cross-border bleed!)
+    val weights = floatArrayOf(0.16f, 0.44f, 0.78f, 0.96f, 1.0f, 0.96f, 0.78f, 0.44f, 0.16f)
+    val tempDelta = FloatArray(totalPixels)
+    for (y in 0 until size) {
+        val row = y * size
+        for (x in 0 until size) {
+            val i = row + x
+            val rid = idPx[i]
+            if (rid == 0) continue
+            var sum = 0f
+            var wSum = 0f
+            for (k in -4..4) {
+                val nx = x + k
+                if (nx < 0 || nx >= size) continue
+                val ni = row + nx
+                if (idPx[ni] == rid && !isBorder[ni]) {
+                    val w = weights[k + 4]
+                    sum += rawDelta[ni] * w
+                    wSum += w
+                }
+            }
+            tempDelta[i] = if (wSum > 0.01f) sum / wSum else 0f
         }
-        val effDelta = rawDelta * fade
+    }
 
-        if (effDelta > 3f) {
-            val alpha = ((effDelta / 76f) * 136f).toInt().coerceIn(0, 142)
-            // Warm-vibrant glossy highlight tinted gently toward the exact swatch color
-            val hR = (200 + (sR * 55) / 255).coerceIn(0, 255)
-            val hG = (200 + (sG * 55) / 255).coerceIn(0, 255)
-            val hB = (200 + (sB * 55) / 255).coerceIn(0, 255)
+    val smoothDelta = FloatArray(totalPixels)
+    for (y in 0 until size) {
+        val row = y * size
+        for (x in 0 until size) {
+            val i = row + x
+            val rid = idPx[i]
+            if (rid == 0 || isBorder[i]) continue // Keep borders 100% transparent so no halo appears!
+            var sum = 0f
+            var wSum = 0f
+            for (k in -4..4) {
+                val ny = y + k
+                if (ny < 0 || ny >= size) continue
+                val ni = ny * size + x
+                if (idPx[ni] == rid && !isBorder[ni]) {
+                    val w = weights[k + 4]
+                    sum += tempDelta[ni] * w
+                    wSum += w
+                }
+            }
+            smoothDelta[i] = if (wSum > 0.01f) sum / wSum else 0f
+        }
+    }
+
+    // 6. Convert smooth gradient delta into a refined, clean velvet highlight/shadow fade
+    val outPx = IntArray(totalPixels)
+    for (i in 0 until totalPixels) {
+        if (isBorder[i]) continue
+        val d = smoothDelta[i]
+        if (d > -7f && d < 7f) continue // Subtle noise dissolves cleanly into pure vector paint!
+
+        val encoded = idPx[i] and 0x00FFFFFF
+        if (encoded <= 0 || encoded > regionCount) continue
+        val colorNum = regionColorNumbers[encoded - 1]
+        val swatchArgb = if (colorNum in colorArgbByNumber.indices) colorArgbByNumber[colorNum] else continue
+        val sR = (swatchArgb ushr 16) and 0xFF
+        val sG = (swatchArgb ushr 8) and 0xFF
+        val sB = swatchArgb and 0xFF
+
+        if (d >= 7f) {
+            val strength = ((d - 7f) / 57f).coerceIn(0f, 1f)
+            val alpha = (strength * 88f).toInt().coerceIn(0, 88)
+            val hR = (212 + (sR * 43) / 255).coerceIn(0, 255)
+            val hG = (212 + (sG * 43) / 255).coerceIn(0, 255)
+            val hB = (212 + (sB * 43) / 255).coerceIn(0, 255)
             outPx[i] = (alpha shl 24) or (hR shl 16) or (hG shl 8) or hB
-        } else if (effDelta < -3f) {
-            val alpha = ((-effDelta / 76f) * 168f).toInt().coerceIn(0, 178)
-            // Rich chromatic shadow preserves vivid color depth instead of muddy gray
-            val shR = sR / 5
-            val shG = sG / 5
-            val shB = sB / 5
+        } else {
+            val strength = ((-d - 7f) / 57f).coerceIn(0f, 1f)
+            val alpha = (strength * 96f).toInt().coerceIn(0, 96)
+            val shR = sR / 4
+            val shG = sG / 4
+            val shB = sB / 4
             outPx[i] = (alpha shl 24) or (shR shl 16) or (shG shl 8) or shB
         }
     }
@@ -797,7 +819,7 @@ fun ColoringScreen(
             runCatching {
                 val overlayBmp = buildHdShadingOverlayBitmap(vc, sourceBmp)
                 val shaderMatrix = Matrix().apply {
-                    setScale(1000f / 1024f, 1000f / 1024f)
+                    setScale(1000f / overlayBmp.width.toFloat(), 1000f / overlayBmp.height.toFloat())
                 }
                 val bmpShader = BitmapShader(overlayBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
                     setLocalMatrix(shaderMatrix)
@@ -957,7 +979,7 @@ fun ColoringScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${(completionFraction * 100).toInt()}% • $effectiveFilledCount/$totalRegions áreas • Full HD",
+                                    text = "${(completionFraction * 100).toInt()}% • $effectiveFilledCount/$totalRegions áreas",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

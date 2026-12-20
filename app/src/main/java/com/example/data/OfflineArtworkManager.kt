@@ -209,6 +209,6 @@ class OfflineArtworkManager(context: Context) {
 
     companion object {
         private const val META_FILE = "pack.meta"
-        const val PACK_FORMAT_VERSION = 3
+        const val PACK_FORMAT_VERSION = 4
     }
 }
