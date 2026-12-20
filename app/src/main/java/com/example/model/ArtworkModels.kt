@@ -19,9 +19,9 @@ enum class Difficulty(
     val rewardHints: Int,
     val subtitle: String
 ) {
-    EASY("Fácil", 50, 2, "18–28 cores • Espaços amplos"),
-    MEDIUM("Médio", 100, 3, "70–140 cores • Cada tom tem sua área"),
-    HARD("Difícil", 180, 5, "120–235 cores • Máximo detalhe tonal")
+    EASY("Fácil", 50, 2, "18–26 cores • Áreas puras e amplas"),
+    MEDIUM("Médio", 100, 3, "30–40 cores • Detalhes nítidos por cor"),
+    HARD("Difícil", 180, 5, "44–56 cores • Máximo detalhe tonal")
 }
 
 data class Vec2(val x: Float, val y: Float)
@@ -48,7 +48,7 @@ data class PaintRegion(
     val maxY: Float
 ) {
     fun buildPath(): Path {
-        val path = Path().apply { fillType = PathFillType.NonZero }
+        val path = Path().apply { fillType = PathFillType.EvenOdd }
         appendTo(path)
         return path
     }

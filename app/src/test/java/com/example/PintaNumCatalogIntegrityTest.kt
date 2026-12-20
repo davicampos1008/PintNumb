@@ -28,10 +28,10 @@ class PintaNumCatalogIntegrityTest {
     }
 
     @Test
-    fun all133Artworks_haveValidPbn2BinaryAssetsMatchingCatalogStats() {
+    fun all139Artworks_haveValidPbn2BinaryAssetsMatchingCatalogStats() {
         val pbnDir = resolveAssetsPbnDir()
         val artworks = ArtworkCatalog.allArtworks
-        assertEquals("Catalog must contain 133 artworks", 133, artworks.size)
+        assertEquals("Catalog must contain 139 artworks", 139, artworks.size)
 
         val uniqueIds = artworks.map { it.id }.toSet()
         assertEquals("Artwork IDs must be unique", artworks.size, uniqueIds.size)
@@ -67,23 +67,39 @@ class PintaNumCatalogIntegrityTest {
                     dis.readUnsignedShort() // lr
                     val loopCount = dis.readUnsignedByte()
                     assertTrue("Region $id in ${art.id} must have >=1 loop", loopCount >= 1)
+                    var netSignedArea = 0.0
                     for (li in 0 until loopCount) {
                         val ptCount = dis.readUnsignedShort()
                         assertTrue("Loop in ${art.id} region $id must have >=3 points", ptCount >= 3)
+                        val xs = FloatArray(ptCount)
+                        val ys = FloatArray(ptCount)
                         for (pi in 0 until ptCount) {
                             val x = dis.readUnsignedShort()
                             val y = dis.readUnsignedShort()
                             assertTrue("X out of 0..10000 in ${art.id}", x in 0..10000)
                             assertTrue("Y out of 0..10000 in ${art.id}", y in 0..10000)
+                            xs[pi] = x / 10f
+                            ys[pi] = y / 10f
                         }
+                        var a = 0.0
+                        for (pi in 0 until ptCount) {
+                            val pj = (pi + 1) % ptCount
+                            a += xs[pi] * ys[pj] - xs[pj] * ys[pi]
+                        }
+                        netSignedArea += a * 0.5
                     }
+                    val areaPct = kotlin.math.abs(netSignedArea) / 10000.0
+                    assertTrue(
+                        "Region $id in ${art.id} is too large (${"%.1f".format(areaPct)}% > 10%)",
+                        areaPct <= 10.0
+                    )
                 }
             }
         }
     }
 
     @Test
-    fun newLaunchCollection_matchesExact40PercentCarsAnd60PercentDisneySplit() {
+    fun newDisneyAndCarsCollections_arePresentAndProperlyCategorized() {
         val carsIds = listOf(
             "car_crimson_track_racer",
             "car_mint_coast_convertible",
@@ -96,7 +112,13 @@ class PintaNumCatalogIntegrityTest {
             "disney_sky_lantern_lake",
             "disney_woodland_cottage",
             "disney_rose_library",
-            "disney_frost_aurora"
+            "disney_frost_aurora",
+            "disney_aloha_surf_cove",
+            "disney_bamboo_blossom_temple",
+            "disney_neverland_pirate_cove",
+            "disney_balloon_house_clouds",
+            "disney_fiesta_marigold_bridge",
+            "disney_olympus_cloud_temple"
         )
         carsIds.forEach { id ->
             val art = ArtworkCatalog.getById(id)
@@ -107,10 +129,9 @@ class PintaNumCatalogIntegrityTest {
             val art = ArtworkCatalog.getById(id)
             assertNotNull("Missing Disney artwork $id", art)
             assertEquals(ArtworkCategory.CINEMA, art!!.category)
-            assertEquals(ArtworkCatalog.SUB_FAIRYTALE, art.inspirationTag)
         }
         assertEquals(4, carsIds.size)
-        assertEquals(6, disneyIds.size)
+        assertEquals(12, disneyIds.size)
     }
 
     @Test

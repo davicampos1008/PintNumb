@@ -494,7 +494,7 @@ private fun AllUnlockedCard() {
             )
             Spacer(Modifier.width(12.dp))
             Text(
-                text = "Parabéns! Você desbloqueou todas as telas especiais do PintaNum!",
+                text = "Parabéns! Você desbloqueou todas as telas especiais do Color by Number!",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )

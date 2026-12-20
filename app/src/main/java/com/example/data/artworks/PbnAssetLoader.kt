@@ -8,6 +8,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import com.example.model.ArtworkGeometry
 import com.example.model.PaintRegion
 import com.example.model.PaletteColor
@@ -49,6 +50,12 @@ object PbnAssetLoader {
 
     fun getCachedGeometry(artworkId: String): ArtworkGeometry? = synchronized(geometryCache) {
         geometryCache.get(artworkId)
+    }
+
+    fun invalidateGeometryCache(artworkId: String) {
+        synchronized(geometryCache) {
+            geometryCache.remove(artworkId)
+        }
     }
 
     fun getCachedFullHdBitmap(@DrawableRes resId: Int): ImageBitmap? = synchronized(fullHdBitmapCache) {
@@ -156,41 +163,34 @@ object PbnAssetLoader {
             canvas.drawBitmap(thumbAndroid, null, dstRect, bgPaint)
 
             if (filledRegions.isNotEmpty()) {
-                val shader = android.graphics.BitmapShader(
-                    thumbAndroid,
-                    android.graphics.Shader.TileMode.CLAMP,
-                    android.graphics.Shader.TileMode.CLAMP
-                )
-                val m = android.graphics.Matrix()
-                m.setScale(
-                    1000f / thumbAndroid.width.coerceAtLeast(1),
-                    1000f / thumbAndroid.height.coerceAtLeast(1)
-                )
-                shader.setLocalMatrix(m)
                 val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                     style = android.graphics.Paint.Style.FILL_AND_STROKE
                     strokeWidth = 0.9f
-                    this.shader = shader
+                    strokeJoin = android.graphics.Paint.Join.ROUND
                 }
-                val clipPath = android.graphics.Path().apply {
-                    fillType = android.graphics.Path.FillType.WINDING
-                    for (region in geometry.regions) {
-                        if (region.id !in filledRegions) continue
-                        for (coords in region.loops) {
-                            val ptCount = coords.size / 2
-                            if (ptCount < 3) continue
-                            moveTo(coords[0], coords[1])
-                            for (i in 1 until ptCount) {
-                                lineTo(coords[i * 2], coords[i * 2 + 1])
-                            }
-                            close()
-                        }
-                    }
+                val regionPath = android.graphics.Path().apply {
+                    fillType = android.graphics.Path.FillType.EVEN_ODD
                 }
                 canvas.save()
                 val scale = size / 1000f
                 canvas.scale(scale, scale)
-                canvas.drawPath(clipPath, fillPaint)
+                for (region in geometry.regions) {
+                    if (region.id !in filledRegions) continue
+                    val swatchArgb = geometry.palette.getOrNull(region.colorNumber - 1)?.color?.toArgb()
+                        ?: android.graphics.Color.LTGRAY
+                    fillPaint.color = swatchArgb
+                    regionPath.reset()
+                    for (coords in region.loops) {
+                        val ptCount = coords.size / 2
+                        if (ptCount < 3) continue
+                        regionPath.moveTo(coords[0], coords[1])
+                        for (i in 1 until ptCount) {
+                            regionPath.lineTo(coords[i * 2], coords[i * 2 + 1])
+                        }
+                        regionPath.close()
+                    }
+                    canvas.drawPath(regionPath, fillPaint)
+                }
                 canvas.restore()
             }
 

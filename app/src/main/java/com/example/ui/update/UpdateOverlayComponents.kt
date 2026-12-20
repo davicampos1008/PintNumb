@@ -286,7 +286,7 @@ fun UpdateTopBanner(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "PintaNum já está atualizado (v${state.currentVersionName})",
+                            text = "Color by Number já está atualizado (v${state.currentVersionName})",
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White,
                             modifier = Modifier.weight(1f)
@@ -344,7 +344,7 @@ fun UpdateAvailableDialog(
                         ""
                     }
                     Text(
-                        text = "PintaNum v${release.versionName}$sizeText",
+                        text = "Color by Number v${release.versionName}$sizeText",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -509,7 +509,7 @@ fun UpdateSettingsDialog(
                 tint = MaterialTheme.colorScheme.secondary
             )
         },
-        title = { Text("Atualizações do PintaNum") },
+        title = { Text("Atualizações do Color by Number") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(

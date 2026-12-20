@@ -1,6 +1,6 @@
 {
-  "name": "PintaNum",
-  "description": "App de pintura por números com categorias de animais, mandalas, paisagens, cinema e séries, níveis de dificuldade e sistema de recompensas.",
+  "name": "Color by Number",
+  "description": "App de pintura por números com categorias de carros, animais, mandalas, paisagens, cinema e séries, modo offline e sistema de recompensas.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

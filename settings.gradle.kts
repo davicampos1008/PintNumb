@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "PintaNum"
+rootProject.name = "Color by Number"
 
 include(":app")

@@ -168,6 +168,7 @@ private class CanvasVectorCache(
     val regionPaths: Array<android.graphics.Path>,
     val outlineTiles: Array<android.graphics.Path>, // 4x4 grid over 0..1000
     val colorRegionIds: Array<IntArray>,          // indexed by colorNumber -> precomputed region IDs
+    val colorArgbByNumber: IntArray,              // indexed by colorNumber -> EXACT swatch ARGB color
     val regionColorNumbers: IntArray,
     val colorLabels: Array<String>,
     val labelX: FloatArray,
@@ -180,9 +181,22 @@ private class BackingCanvasState(
     val bitmap: Bitmap,
     val canvas: android.graphics.Canvas,
     val imageBitmap: ImageBitmap,
-    val shaderPaint: Paint,
+    val solidFillPaint: Paint,
     val stampedIds: HashSet<Int>
-)
+) {
+    fun stampRegion(regionId: Int, vc: CanvasVectorCache) {
+        if (regionId !in vc.regionPaths.indices) return
+        val colorNum = vc.regionColorNumbers[regionId]
+        val argb = if (colorNum in vc.colorArgbByNumber.indices) {
+            vc.colorArgbByNumber[colorNum]
+        } else {
+            android.graphics.Color.LTGRAY
+        }
+        solidFillPaint.color = argb
+        canvas.drawPath(vc.regionPaths[regionId], solidFillPaint)
+        stampedIds.add(regionId)
+    }
+}
 
 @Composable
 fun ColoringScreen(
@@ -325,12 +339,18 @@ fun ColoringScreen(
             val lr = FloatArray(count)
             val maxColor = (geom.palette.maxOfOrNull { it.number } ?: 1).coerceAtLeast(1)
             val totalByColor = IntArray(maxColor + 1)
+            val colorArgbByNumber = IntArray(maxColor + 1) { android.graphics.Color.LTGRAY }
+            for (swatch in geom.palette) {
+                if (swatch.number in colorArgbByNumber.indices) {
+                    colorArgbByNumber[swatch.number] = swatch.color.toArgb()
+                }
+            }
             val colorBuckets = Array(maxColor + 1) { ArrayList<Int>(8) }
 
             for (region in geom.regions) {
                 val id = region.id
                 val p = rPaths[id]
-                p.fillType = android.graphics.Path.FillType.WINDING
+                p.fillType = android.graphics.Path.FillType.EVEN_ODD
                 for (coords in region.loops) {
                     val ptCount = coords.size / 2
                     if (ptCount < 3) continue
@@ -365,6 +385,7 @@ fun ColoringScreen(
                 regionPaths = rPaths,
                 outlineTiles = tiles,
                 colorRegionIds = colorRegionIds,
+                colorArgbByNumber = colorArgbByNumber,
                 regionColorNumbers = rColors,
                 colorLabels = cLabels,
                 labelX = lx,
@@ -628,56 +649,43 @@ fun ColoringScreen(
         }
     }
 
-    // Pre-build 1024x1024 backing bitmap & stamp initial saved progress OFF the main thread
+    // Pre-build 1024x1024 backing bitmap & stamp initial saved progress with EXACT swatch colors OFF the main thread
     var backingState by remember(artwork.id) { mutableStateOf<BackingCanvasState?>(null) }
     var backingRevision by remember(artwork.id) { mutableIntStateOf(0) }
 
-    LaunchedEffect(artwork.id, vectorCache, loadedBitmap) {
+    LaunchedEffect(artwork.id, vectorCache) {
         val vc = vectorCache ?: return@LaunchedEffect
-        val bmp = loadedBitmap ?: return@LaunchedEffect
         if (backingState != null) return@LaunchedEffect
         val initialIds = safeFilledRegions.toIntArray()
         val built = withContext(Dispatchers.Default) {
-            val androidSrc = bmp.asAndroidBitmap()
             val backingBmp = Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888)
             val backingCanvas = android.graphics.Canvas(backingBmp).apply {
                 scale(1024f / 1000f, 1024f / 1000f)
             }
-            val shader = BitmapShader(androidSrc, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            val m = Matrix().apply {
-                setScale(
-                    1000f / androidSrc.width.coerceAtLeast(1),
-                    1000f / androidSrc.height.coerceAtLeast(1)
-                )
-            }
-            shader.setLocalMatrix(m)
-            val sPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.FILL_AND_STROKE
-                strokeWidth = 0.85f
+                strokeWidth = 0.72f
                 strokeJoin = Paint.Join.ROUND
-                this.shader = shader
+                strokeCap = Paint.Cap.ROUND
             }
-            val stamped = HashSet<Int>(initialIds.size * 2)
-            for (id in initialIds) {
-                if (id in vc.regionPaths.indices) {
-                    backingCanvas.drawPath(vc.regionPaths[id], sPaint)
-                    stamped.add(id)
-                }
-            }
-            BackingCanvasState(
+            val state = BackingCanvasState(
                 bitmap = backingBmp,
                 canvas = backingCanvas,
                 imageBitmap = backingBmp.asImageBitmap(),
-                shaderPaint = sPaint,
-                stampedIds = stamped
+                solidFillPaint = fillPaint,
+                stampedIds = HashSet(initialIds.size * 2)
             )
+            for (id in initialIds) {
+                state.stampRegion(id, vc)
+            }
+            state
         }
         backingState = built
         backingRevision++
     }
 
-    // Reconcile backing bitmap cleanly for timelapse replay, reset, or incoming sync deltas
-    LaunchedEffect(vectorCache, backingState, visibleSet) {
+    // Reconcile backing bitmap cleanly for timelapse replay, reset, completion, or incoming sync deltas
+    LaunchedEffect(vectorCache, backingState, visibleSet, isArtworkComplete, isTimelapsePlaying) {
         val vc = vectorCache ?: return@LaunchedEffect
         val bs = backingState ?: return@LaunchedEffect
         val needsReset = if (isTimelapsePlaying) {
@@ -690,11 +698,19 @@ fun ColoringScreen(
             bs.stampedIds.clear()
         }
         var dirty = needsReset
-        for (id in visibleSet) {
-            if (id !in bs.stampedIds && id in vc.regionPaths.indices) {
-                bs.canvas.drawPath(vc.regionPaths[id], bs.shaderPaint)
-                bs.stampedIds.add(id)
-                dirty = true
+        if (isArtworkComplete && !isTimelapsePlaying) {
+            for (id in vc.regionPaths.indices) {
+                if (id !in bs.stampedIds) {
+                    bs.stampRegion(id, vc)
+                    dirty = true
+                }
+            }
+        } else {
+            for (id in visibleSet) {
+                if (id !in bs.stampedIds && id in vc.regionPaths.indices) {
+                    bs.stampRegion(id, vc)
+                    dirty = true
+                }
             }
         }
         if (dirty) {
@@ -1041,17 +1057,26 @@ fun ColoringScreen(
                                     }
                                     if (hitRegion == null) hitRegion = fallbackOther
 
-                                    // Forgiving snap for small matching areas
+                                    // Tight forgiving snap ONLY for genuinely small/narrow areas of the active color
+                                    // Never hijacks a deliberate tap inside a different color's large region!
                                     if (hitRegion == null || hitRegion.colorNumber != curColor || localFilledMask[hitRegion.id]) {
-                                        val forgiveness = (34f / scale).coerceAtLeast(12f)
-                                        val nearbyMatch = latestRegionsByColor[curColor]?.firstOrNull { region ->
-                                            region.id in localFilledMask.indices &&
-                                                !localFilledMask[region.id] &&
-                                                hypot(region.labelPos.x - tapPt.x, region.labelPos.y - tapPt.y) <=
-                                                (region.labelRadius + forgiveness)
+                                        val snapRadius = (18f / scale).coerceIn(6f, 20f)
+                                        var bestTiny: PaintRegion? = null
+                                        var bestDist = Float.MAX_VALUE
+                                        val matchingList = latestRegionsByColor[curColor]
+                                        if (matchingList != null) {
+                                            for (region in matchingList) {
+                                                if (region.id !in localFilledMask.indices || localFilledMask[region.id]) continue
+                                                if (region.labelRadius > 18f) continue
+                                                val d = hypot(region.labelPos.x - tapPt.x, region.labelPos.y - tapPt.y)
+                                                if (d <= (region.labelRadius + snapRadius) && d < bestDist) {
+                                                    bestDist = d
+                                                    bestTiny = region
+                                                }
+                                            }
                                         }
-                                        if (nearbyMatch != null) {
-                                            hitRegion = nearbyMatch
+                                        if (bestTiny != null) {
+                                            hitRegion = bestTiny
                                         }
                                     }
 
@@ -1060,9 +1085,8 @@ fun ColoringScreen(
                                             val vcNow = latestVectorCache
                                             val bsNow = latestBackingState
                                             if (vcNow != null && bsNow != null) {
-                                                // SYNCHRONOUS 0-ms GPU stamp on tap — fills in the very next frame!
-                                                bsNow.canvas.drawPath(vcNow.regionPaths[hitRegion.id], bsNow.shaderPaint)
-                                                bsNow.stampedIds.add(hitRegion.id)
+                                                // SYNCHRONOUS 0-ms GPU stamp in EXACT swatch color — fills on the very next frame!
+                                                bsNow.stampRegion(hitRegion.id, vcNow)
                                                 localFilledMask[hitRegion.id] = true
                                                 if (curColor in localDoneByColor.indices) localDoneByColor[curColor]++
                                                 localFilledTotal++
@@ -1108,7 +1132,7 @@ fun ColoringScreen(
                         Text("Tentar novamente")
                     }
                 }
-            } else if (loadedGeometry == null || loadedBitmap == null || vectorCache == null || backingState == null) {
+            } else if (loadedGeometry == null || vectorCache == null || backingState == null) {
                 Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -1174,9 +1198,9 @@ fun ColoringScreen(
                         scale(scaleX = unitScale, scaleY = unitScale, pivot = Offset.Zero)
                     }) {
                         if (isArtworkComplete && !isTimelapsePlaying) {
-                            // Pure seamless 1024x1024 Full-HD Masterpiece!
+                            // Completed artwork displays the EXACT painted colors (zero sudden color shift!)
                             drawImage(
-                                image = loadedBitmap,
+                                image = bs.imageBitmap,
                                 dstOffset = IntOffset.Zero,
                                 dstSize = IntSize(1000, 1000),
                                 filterQuality = FilterQuality.High

@@ -42,23 +42,36 @@ class OfflineArtworkManager(context: Context) {
     private val _packStates = MutableStateFlow<Map<String, OfflinePackState>>(emptyMap())
     val packStates: StateFlow<Map<String, OfflinePackState>> = _packStates.asStateFlow()
 
+    private fun isCurrentVersionPackOnDisk(artworkId: String): Boolean {
+        val dir = PbnAssetLoader.offlinePackDir(appContext, artworkId)
+        val pbn = PbnAssetLoader.offlinePbnFile(appContext, artworkId)
+        val img = PbnAssetLoader.offlineArtworkFile(appContext, artworkId)
+        val meta = File(dir, META_FILE)
+        if (!meta.isFile || !pbn.isFile || pbn.length() <= 16L || !img.isFile || img.length() <= 1024L) {
+            return false
+        }
+        val packVersion = runCatching {
+            JSONObject(meta.readText()).optInt("packVersion", 1)
+        }.getOrDefault(1)
+        return packVersion >= PACK_FORMAT_VERSION
+    }
+
     suspend fun scanExistingOfflinePacks(preExistingStartedIds: Collection<String> = emptySet()) {
         withContext(Dispatchers.IO) {
             val found = HashMap<String, OfflinePackState>()
             for (art in ArtworkCatalog.allArtworks) {
-                val meta = File(PbnAssetLoader.offlinePackDir(appContext, art.id), META_FILE)
-                val pbn = PbnAssetLoader.offlinePbnFile(appContext, art.id)
-                val img = PbnAssetLoader.offlineArtworkFile(appContext, art.id)
-                if (meta.isFile && pbn.isFile && pbn.length() > 16L && img.isFile && img.length() > 1024L) {
+                if (isCurrentVersionPackOnDisk(art.id)) {
+                    val pbn = PbnAssetLoader.offlinePbnFile(appContext, art.id)
+                    val img = PbnAssetLoader.offlineArtworkFile(appContext, art.id)
                     found[art.id] = OfflinePackState.Downloaded(pbn.length() + img.length())
                 }
             }
             if (found.isNotEmpty()) {
                 _packStates.update { cur -> cur + found }
             }
-            // Auto-materialize any artwork the user already has progress on so existing saves work offline seamlessly
+            // Auto-materialize or upgrade any artwork the user already started so offline saves stay fresh & color-pure
             for (artId in preExistingStartedIds) {
-                if (!isDownloaded(artId)) {
+                if (!isCurrentVersionPackOnDisk(artId)) {
                     ArtworkCatalog.getById(artId)?.let { art ->
                         runCatching { materializePackToDisk(art, emitProgress = false) }
                     }
@@ -70,11 +83,7 @@ class OfflineArtworkManager(context: Context) {
     fun isDownloaded(artworkId: String): Boolean {
         val inState = _packStates.value[artworkId] is OfflinePackState.Downloaded
         if (inState) return true
-        val dir = PbnAssetLoader.offlinePackDir(appContext, artworkId)
-        val pbn = PbnAssetLoader.offlinePbnFile(appContext, artworkId)
-        val img = PbnAssetLoader.offlineArtworkFile(appContext, artworkId)
-        val meta = File(dir, META_FILE)
-        return meta.isFile && pbn.isFile && pbn.length() > 16L && img.isFile && img.length() > 1024L
+        return isCurrentVersionPackOnDisk(artworkId)
     }
 
     /**
@@ -172,10 +181,11 @@ class OfflineArtworkManager(context: Context) {
                 delay(55L)
             }
 
-            // 3. Write completion metadata marker
+            // 3. Write completion metadata marker with version 2 (color-pure PBN2 division)
             val sizeBytes = pbnDest.length() + imgDest.length()
             val metaFile = File(dir, META_FILE)
             val metaJson = JSONObject().apply {
+                put("packVersion", PACK_FORMAT_VERSION)
                 put("artworkId", artwork.id)
                 put("colorCount", artwork.colorCount)
                 put("totalRegions", artwork.totalRegions)
@@ -183,6 +193,7 @@ class OfflineArtworkManager(context: Context) {
                 put("downloadedAtMs", System.currentTimeMillis())
             }
             metaFile.writeText(metaJson.toString())
+            PbnAssetLoader.invalidateGeometryCache(artwork.id)
 
             _packStates.update { it + (artwork.id to OfflinePackState.Downloaded(sizeBytes)) }
         }
@@ -198,5 +209,6 @@ class OfflineArtworkManager(context: Context) {
 
     companion object {
         private const val META_FILE = "pack.meta"
+        const val PACK_FORMAT_VERSION = 2
     }
 }

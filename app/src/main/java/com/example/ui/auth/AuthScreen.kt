@@ -364,7 +364,7 @@ private fun HeroAtelierCard() {
         Box {
             Image(
                 painter = painterResource(id = R.drawable.img_hero_atelier_1797501692968),
-                contentDescription = "Ilustração do ateliê de pintura PintaNum",
+                contentDescription = "Ilustração do ateliê de pintura Color by Number",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -389,7 +389,7 @@ private fun HeroAtelierCard() {
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "PintaNum",
+                        text = "Color by Number",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )

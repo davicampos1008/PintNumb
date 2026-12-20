@@ -112,24 +112,30 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `offlineArtworkManager downloads artwork pack locally and PbnAssetLoader reads it offline`() =
+  fun `offlineArtworkManager downloads v2 artwork pack locally and PbnAssetLoader reads it offline`() =
     kotlinx.coroutines.test.runTest {
       val context = ApplicationProvider.getApplicationContext<Context>()
       val manager = com.example.data.OfflineArtworkManager(context)
-      val carArt = com.example.data.artworks.ArtworkCatalog.getById("car_crimson_track_racer")!!
+      val disneyArt = com.example.data.artworks.ArtworkCatalog.getById("disney_aloha_surf_cove")!!
 
-      val result = manager.ensureDownloadedAndPrewarmed(carArt)
+      val result = manager.ensureDownloadedAndPrewarmed(disneyArt)
       assertTrue("Expected offline download to succeed: ${result.exceptionOrNull()}", result.isSuccess)
-      assertTrue(manager.isDownloaded(carArt.id))
+      assertTrue(manager.isDownloaded(disneyArt.id))
 
-      val pbnFile = com.example.data.artworks.PbnAssetLoader.offlinePbnFile(context, carArt.id)
-      val imgFile = com.example.data.artworks.PbnAssetLoader.offlineArtworkFile(context, carArt.id)
+      val pbnFile = com.example.data.artworks.PbnAssetLoader.offlinePbnFile(context, disneyArt.id)
+      val imgFile = com.example.data.artworks.PbnAssetLoader.offlineArtworkFile(context, disneyArt.id)
+      val metaFile = java.io.File(com.example.data.artworks.PbnAssetLoader.offlinePackDir(context, disneyArt.id), "pack.meta")
       assertTrue("Missing offline geometry.pbn", pbnFile.exists() && pbnFile.length() > 100L)
       assertTrue("Missing offline artwork.img", imgFile.exists() && imgFile.length() > 1024L)
+      assertEquals(
+        com.example.data.OfflineArtworkManager.PACK_FORMAT_VERSION,
+        JSONObject(metaFile.readText()).optInt("packVersion", -1)
+      )
 
-      val geometry = com.example.data.artworks.PbnAssetLoader.loadGeometry(context, carArt.id)
-      assertEquals(carArt.totalRegions, geometry.regions.size)
-      val bmp = com.example.data.artworks.PbnAssetLoader.loadFullHdBitmap(context, carArt.drawableResId, carArt.id)
+      val geometry = com.example.data.artworks.PbnAssetLoader.loadGeometry(context, disneyArt.id)
+      assertEquals(disneyArt.totalRegions, geometry.regions.size)
+      assertEquals(disneyArt.colorCount, geometry.palette.size)
+      val bmp = com.example.data.artworks.PbnAssetLoader.loadFullHdBitmap(context, disneyArt.drawableResId, disneyArt.id)
       assertTrue("Expected non-empty bitmap (${bmp.width}x${bmp.height})", bmp.width > 0 && bmp.height > 0)
     }
 }
