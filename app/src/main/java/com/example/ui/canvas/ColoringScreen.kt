@@ -167,10 +167,13 @@ private data class SplashEffect(
 
 private class CanvasVectorCache(
     val regionPaths: Array<android.graphics.Path>,
-    val outlineTiles: Array<android.graphics.Path>, // 4x4 grid over 0..1000
     val colorRegionIds: Array<IntArray>,          // indexed by colorNumber -> precomputed region IDs
     val colorArgbByNumber: IntArray,              // indexed by colorNumber -> EXACT swatch ARGB color
     val regionColorNumbers: IntArray,
+    val regionMinX: FloatArray,
+    val regionMaxX: FloatArray,
+    val regionMinY: FloatArray,
+    val regionMaxY: FloatArray,
     val colorLabels: Array<String>,
     val labelX: FloatArray,
     val labelY: FloatArray,
@@ -178,76 +181,87 @@ private class CanvasVectorCache(
     val totalByColor: IntArray
 )
 
-private class BackingCanvasState(
-    val bitmap: Bitmap,
-    val canvas: android.graphics.Canvas,
-    val imageBitmap: ImageBitmap,
-    val solidFillPaint: Paint,
-    val hdFillPaint: Paint?,
-    val hdShadedBitmap: Bitmap?,
-    val stampedIds: HashSet<Int>
-) {
-    val hasHdShading: Boolean get() = hdFillPaint != null
-
-    fun stampRegion(regionId: Int, vc: CanvasVectorCache) {
-        if (regionId !in vc.regionPaths.indices) return
-        val shaded = hdFillPaint
-        if (shaded != null) {
-            canvas.drawPath(vc.regionPaths[regionId], shaded)
-        } else {
-            val colorNum = vc.regionColorNumbers[regionId]
-            val argb = if (colorNum in vc.colorArgbByNumber.indices) {
-                vc.colorArgbByNumber[colorNum]
-            } else {
-                android.graphics.Color.LTGRAY
-            }
-            solidFillPaint.color = argb
-            canvas.drawPath(vc.regionPaths[regionId], solidFillPaint)
-        }
-        stampedIds.add(regionId)
-    }
-}
+private class HdShadingOverlayState(
+    val overlayBitmap: Bitmap,
+    val overlayPaint: Paint
+)
 
 /**
- * Builds a 1024x1024 Color-Locked Full-HD Light & Shadow texture:
- * every pixel keeps 100% of its exact palette swatch hue/color (so blue NEVER paints gray),
- * while carrying the original 1024x1024 illustration's crisp highlights, reflections, shadows,
- * and fine HD edge definition.
+ * Builds a 1024x1024 transparent-centered Full-HD Light & Shadow overlay:
+ * - Preserves 100% of the original Full-HD illustration's highlights, reflections, shadows, and depth.
+ * - Uses pure exact-fill region ownership (NO stroke inflation) + a smooth 2px interior border fade
+ *   so bilinear texture sampling NEVER bleeds dark halos or neighbor colors across vector borders,
+ *   even at 10x zoom.
  */
-private fun buildColorLockedHdBitmap(
+private fun buildHdShadingOverlayBitmap(
     vc: CanvasVectorCache,
     sourceFullHd: Bitmap
 ): Bitmap {
     val size = 1024
     val totalPixels = size * size
 
-    // 1. Stamp exact swatch RGB per region without edge anti-alias bleeding
-    val swatchBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val swatchCanvas = android.graphics.Canvas(swatchBmp).apply {
+    // 1. Stamp exact 1-based region IDs with pure FILL (zero stroke bleed into neighbors!)
+    val idBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val idCanvas = android.graphics.Canvas(idBmp).apply {
         scale(size / 1000f, size / 1000f)
     }
-    val swatchPaint = Paint(0).apply {
+    val idPaint = Paint(0).apply {
         isAntiAlias = false
-        style = Paint.Style.FILL_AND_STROKE
-        strokeWidth = 1.6f
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
+        style = Paint.Style.FILL
     }
     for (id in vc.regionPaths.indices) {
-        val colorNum = vc.regionColorNumbers[id]
-        swatchPaint.color = if (colorNum in vc.colorArgbByNumber.indices) {
-            vc.colorArgbByNumber[colorNum]
-        } else {
-            android.graphics.Color.LTGRAY
-        }
-        swatchCanvas.drawPath(vc.regionPaths[id], swatchPaint)
+        idPaint.color = (0xFF shl 24) or ((id + 1) and 0x00FFFFFF)
+        idCanvas.drawPath(vc.regionPaths[id], idPaint)
     }
 
-    val swatchPx = IntArray(totalPixels)
-    swatchBmp.getPixels(swatchPx, 0, size, 0, 0, size, size)
-    swatchBmp.recycle()
+    val idPx = IntArray(totalPixels)
+    idBmp.getPixels(idPx, 0, size, 0, 0, size, size)
+    idBmp.recycle()
 
-    // 2. Read 1024x1024 original Full-HD artwork luminance for light/shadow & HD edge crispness
+    // 2. Compute 3-level interior distance from region boundaries (0 = seam, 1..2 = smooth fade, 3 = full HD)
+    val dist = ByteArray(totalPixels) { 3 }
+    for (y in 0 until size) {
+        val row = y * size
+        for (x in 0 until size) {
+            val i = row + x
+            val rid = idPx[i]
+            if (rid == 0) {
+                dist[i] = 0
+                continue
+            }
+            val isEdge = (x > 0 && idPx[i - 1] != rid) ||
+                (x < size - 1 && idPx[i + 1] != rid) ||
+                (y > 0 && idPx[i - size] != rid) ||
+                (y < size - 1 && idPx[i + size] != rid)
+            if (isEdge) dist[i] = 0
+        }
+    }
+    for (y in 1 until size - 1) {
+        val row = y * size
+        for (x in 1 until size - 1) {
+            val i = row + x
+            if (dist[i].toInt() == 3 &&
+                (dist[i - 1].toInt() == 0 || dist[i + 1].toInt() == 0 ||
+                    dist[i - size].toInt() == 0 || dist[i + size].toInt() == 0)
+            ) {
+                dist[i] = 1
+            }
+        }
+    }
+    for (y in 1 until size - 1) {
+        val row = y * size
+        for (x in 1 until size - 1) {
+            val i = row + x
+            if (dist[i].toInt() == 3 &&
+                (dist[i - 1].toInt() == 1 || dist[i + 1].toInt() == 1 ||
+                    dist[i - size].toInt() == 1 || dist[i + size].toInt() == 1)
+            ) {
+                dist[i] = 2
+            }
+        }
+    }
+
+    // 3. Read 1024x1024 original Full-HD artwork pixels for luminance light & shadow extraction
     val origPx = IntArray(totalPixels)
     val scaledTemp = if (sourceFullHd.width == size && sourceFullHd.height == size) {
         sourceFullHd.getPixels(origPx, 0, size, 0, 0, size, size)
@@ -259,40 +273,65 @@ private fun buildColorLockedHdBitmap(
     }
     scaledTemp?.recycle()
 
-    // 3. Modulate each pixel's exact swatch RGB with original Full-HD light & shadow
+    // 4. Produce pure transparent-centered light & shadow overlay (alpha = 0 on all region boundaries)
+    val outPx = IntArray(totalPixels)
+    val regionCount = vc.regionColorNumbers.size
+    val colorArgbByNumber = vc.colorArgbByNumber
+    val regionColorNumbers = vc.regionColorNumbers
+
     for (i in 0 until totalPixels) {
-        val sp = swatchPx[i]
-        val op = origPx[i]
-        if ((sp ushr 24) == 0) {
-            swatchPx[i] = op or (0xFF shl 24)
+        val d = dist[i].toInt()
+        if (d == 0) continue // 100% transparent right at border -> ZERO cross-border halo/bleed!
+
+        val encoded = idPx[i] and 0x00FFFFFF
+        if (encoded <= 0 || encoded > regionCount) continue
+        val regionId = encoded - 1
+        val colorNum = regionColorNumbers[regionId]
+        val swatchArgb = if (colorNum in colorArgbByNumber.indices) {
+            colorArgbByNumber[colorNum]
+        } else {
             continue
         }
-        val sR = (sp ushr 16) and 0xFF
-        val sG = (sp ushr 8) and 0xFF
-        val sB = sp and 0xFF
 
+        val sR = (swatchArgb ushr 16) and 0xFF
+        val sG = (swatchArgb ushr 8) and 0xFF
+        val sB = swatchArgb and 0xFF
+
+        val op = origPx[i]
         val oR = (op ushr 16) and 0xFF
         val oG = (op ushr 8) and 0xFF
         val oB = op and 0xFF
 
         val ySwatch = (77 * sR + 150 * sG + 29 * sB) ushr 8
         val yOrig = (77 * oR + 150 * oG + 29 * oB) ushr 8
-        val deltaY = (yOrig - ySwatch).coerceIn(-68, 68)
+        val rawDelta = (yOrig - ySwatch).coerceIn(-76, 76)
 
-        // Multiplicative shading preserves exact hue & chroma; specular lift & shadow crisp restore HD polish
-        val factor = (1f + deltaY / 170f).coerceIn(0.62f, 1.35f)
-        val highlightLift = if (deltaY > 20) (deltaY - 20) * 0.50f else 0f
-        val shadowCrisp = if (deltaY < -30) (deltaY + 30) * 0.42f else 0f
+        val fade = when (d) {
+            1 -> 0.28f
+            2 -> 0.68f
+            else -> 1.0f
+        }
+        val effDelta = rawDelta * fade
 
-        val outR = (sR * factor + highlightLift + shadowCrisp).toInt().coerceIn(0, 255)
-        val outG = (sG * factor + highlightLift + shadowCrisp).toInt().coerceIn(0, 255)
-        val outB = (sB * factor + highlightLift + shadowCrisp).toInt().coerceIn(0, 255)
-
-        swatchPx[i] = (0xFF shl 24) or (outR shl 16) or (outG shl 8) or outB
+        if (effDelta > 3f) {
+            val alpha = ((effDelta / 76f) * 136f).toInt().coerceIn(0, 142)
+            // Warm-vibrant glossy highlight tinted gently toward the exact swatch color
+            val hR = (200 + (sR * 55) / 255).coerceIn(0, 255)
+            val hG = (200 + (sG * 55) / 255).coerceIn(0, 255)
+            val hB = (200 + (sB * 55) / 255).coerceIn(0, 255)
+            outPx[i] = (alpha shl 24) or (hR shl 16) or (hG shl 8) or hB
+        } else if (effDelta < -3f) {
+            val alpha = ((-effDelta / 76f) * 168f).toInt().coerceIn(0, 178)
+            // Rich chromatic shadow preserves vivid color depth instead of muddy gray
+            val shR = sR / 5
+            val shG = sG / 5
+            val shB = sB / 5
+            outPx[i] = (alpha shl 24) or (shR shl 16) or (shG shl 8) or shB
+        }
     }
 
     return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
-        setPixels(swatchPx, 0, size, 0, 0, size, size)
+        setPixels(outPx, 0, size, 0, 0, size, size)
     }
 }
 
@@ -429,8 +468,11 @@ fun ColoringScreen(
         vectorCache = withContext(Dispatchers.Default) {
             val count = geom.regions.size
             val rPaths = Array(count) { android.graphics.Path() }
-            val tiles = Array(16) { android.graphics.Path() }
             val rColors = IntArray(count)
+            val rMinX = FloatArray(count)
+            val rMaxX = FloatArray(count)
+            val rMinY = FloatArray(count)
+            val rMaxY = FloatArray(count)
             val cLabels = Array(count) { "" }
             val lx = FloatArray(count)
             val ly = FloatArray(count)
@@ -458,17 +500,11 @@ fun ColoringScreen(
                     }
                     p.close()
                 }
-                val x0 = (region.minX / 250f).toInt().coerceIn(0, 3)
-                val x1 = (region.maxX / 250f).toInt().coerceIn(0, 3)
-                val y0 = (region.minY / 250f).toInt().coerceIn(0, 3)
-                val y1 = (region.maxY / 250f).toInt().coerceIn(0, 3)
-                for (ty in y0..y1) {
-                    val row = ty * 4
-                    for (tx in x0..x1) {
-                        tiles[row + tx].addPath(p)
-                    }
-                }
                 rColors[id] = region.colorNumber
+                rMinX[id] = region.minX
+                rMaxX[id] = region.maxX
+                rMinY[id] = region.minY
+                rMaxY[id] = region.maxY
                 cLabels[id] = region.colorNumber.toString()
                 lx[id] = region.labelPos.x
                 ly[id] = region.labelPos.y
@@ -481,10 +517,13 @@ fun ColoringScreen(
             val colorRegionIds = Array(maxColor + 1) { c -> colorBuckets[c].toIntArray() }
             CanvasVectorCache(
                 regionPaths = rPaths,
-                outlineTiles = tiles,
                 colorRegionIds = colorRegionIds,
                 colorArgbByNumber = colorArgbByNumber,
                 regionColorNumbers = rColors,
+                regionMinX = rMinX,
+                regionMaxX = rMaxX,
+                regionMinY = rMinY,
+                regionMaxY = rMaxY,
                 colorLabels = cLabels,
                 labelX = lx,
                 labelY = ly,
@@ -747,105 +786,33 @@ fun ColoringScreen(
         }
     }
 
-    // Pre-build 1024x1024 backing bitmap + Color-Locked HD Light & Shadow shader OFF the main thread
-    var backingState by remember(artwork.id) { mutableStateOf<BackingCanvasState?>(null) }
-    var backingRevision by remember(artwork.id) { mutableIntStateOf(0) }
+    // Pre-build border-clean Full-HD Light & Shadow overlay shader OFF the main thread
+    var hdShadingState by remember(artwork.id) { mutableStateOf<HdShadingOverlayState?>(null) }
 
     LaunchedEffect(artwork.id, vectorCache, loadedBitmap) {
         val vc = vectorCache ?: return@LaunchedEffect
-        val existing = backingState
-        if (existing != null && (existing.hasHdShading || loadedBitmap == null)) return@LaunchedEffect
-        val initialIds = if (localFilledTotal > 0) {
-            ArrayList<Int>(localFilledTotal).apply {
-                for (i in localFilledMask.indices) {
-                    if (localFilledMask[i]) add(i)
-                }
-            }.toIntArray()
-        } else {
-            safeFilledRegions.toIntArray()
-        }
-        val sourceBmp = loadedBitmap?.asAndroidBitmap()
+        val sourceBmp = loadedBitmap?.asAndroidBitmap() ?: return@LaunchedEffect
+        if (hdShadingState != null) return@LaunchedEffect
         val built = withContext(Dispatchers.Default) {
-            val backingBmp = Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888)
-            val backingCanvas = android.graphics.Canvas(backingBmp).apply {
-                scale(1024f / 1000f, 1024f / 1000f)
-            }
-            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL_AND_STROKE
-                strokeWidth = 0.72f
-                strokeJoin = Paint.Join.ROUND
-                strokeCap = Paint.Cap.ROUND
-            }
-            val hdShaded = if (sourceBmp != null) {
-                runCatching { buildColorLockedHdBitmap(vc, sourceBmp) }.getOrNull()
-            } else {
-                null
-            }
-            val hdPaint = hdShaded?.let { shaded ->
+            runCatching {
+                val overlayBmp = buildHdShadingOverlayBitmap(vc, sourceBmp)
                 val shaderMatrix = Matrix().apply {
                     setScale(1000f / 1024f, 1000f / 1024f)
                 }
-                val bmpShader = BitmapShader(shaded, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                val bmpShader = BitmapShader(overlayBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
                     setLocalMatrix(shaderMatrix)
                 }
-                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                    style = Paint.Style.FILL_AND_STROKE
-                    strokeWidth = 0.72f
-                    strokeJoin = Paint.Join.ROUND
-                    strokeCap = Paint.Cap.ROUND
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    style = Paint.Style.FILL
                     shader = bmpShader
                 }
-            }
-            val state = BackingCanvasState(
-                bitmap = backingBmp,
-                canvas = backingCanvas,
-                imageBitmap = backingBmp.asImageBitmap(),
-                solidFillPaint = fillPaint,
-                hdFillPaint = hdPaint,
-                hdShadedBitmap = hdShaded,
-                stampedIds = HashSet(initialIds.size * 2)
-            )
-            for (id in initialIds) {
-                state.stampRegion(id, vc)
-            }
-            state
+                HdShadingOverlayState(
+                    overlayBitmap = overlayBmp,
+                    overlayPaint = paint
+                )
+            }.getOrNull()
         }
-        backingState = built
-        backingRevision++
-    }
-
-    // Reconcile backing bitmap cleanly for timelapse replay, reset, completion, or incoming sync deltas
-    LaunchedEffect(vectorCache, backingState, visibleSet, isArtworkComplete, isTimelapsePlaying) {
-        val vc = vectorCache ?: return@LaunchedEffect
-        val bs = backingState ?: return@LaunchedEffect
-        val needsReset = if (isTimelapsePlaying) {
-            bs.stampedIds.size != visibleSet.size || bs.stampedIds.any { it !in visibleSet }
-        } else {
-            visibleSet.isEmpty() && bs.stampedIds.isNotEmpty()
-        }
-        if (needsReset) {
-            bs.bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
-            bs.stampedIds.clear()
-        }
-        var dirty = needsReset
-        if (isArtworkComplete && !isTimelapsePlaying) {
-            for (id in vc.regionPaths.indices) {
-                if (id !in bs.stampedIds) {
-                    bs.stampRegion(id, vc)
-                    dirty = true
-                }
-            }
-        } else {
-            for (id in visibleSet) {
-                if (id !in bs.stampedIds && id in vc.regionPaths.indices) {
-                    bs.stampRegion(id, vc)
-                    dirty = true
-                }
-            }
-        }
-        if (dirty) {
-            backingRevision++
-        }
+        hdShadingState = built
     }
 
     // Pre-built seamless repeating diagonal hatch shader + reusable native paints (zero per-frame allocations)
@@ -864,6 +831,19 @@ fun ColoringScreen(
         BitmapShader(hb, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
     }
     val hatchMatrix = remember { Matrix() }
+    val paintedFillPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL_AND_STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+        }
+    }
+    val unpaintedMaskPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color(0xFFFFFEFC).toArgb()
+        }
+    }
     val activeFillPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
@@ -909,7 +889,6 @@ fun ColoringScreen(
 
     val latestGeometry by rememberUpdatedState(loadedGeometry)
     val latestVectorCache by rememberUpdatedState(vectorCache)
-    val latestBackingState by rememberUpdatedState(backingState)
     val latestRegionsByColor by rememberUpdatedState(regionsByColor)
     val latestSelectedColor by rememberUpdatedState(selectedColorNumber)
     val latestIsTimelapse by rememberUpdatedState(isTimelapsePlaying)
@@ -980,7 +959,9 @@ fun ColoringScreen(
                                 Text(
                                     text = "${(completionFraction * 100).toInt()}% • $effectiveFilledCount/$totalRegions áreas • Full HD",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
@@ -1216,16 +1197,12 @@ fun ColoringScreen(
 
                                     if (hitRegion != null && hitRegion.id in localFilledMask.indices && !localFilledMask[hitRegion.id]) {
                                         if (hitRegion.colorNumber == curColor) {
-                                            val vcNow = latestVectorCache
-                                            val bsNow = latestBackingState
-                                            if (vcNow != null && bsNow != null) {
-                                                // SYNCHRONOUS 0-ms GPU stamp in EXACT swatch color — fills on the very next frame!
-                                                bsNow.stampRegion(hitRegion.id, vcNow)
+                                            if (latestVectorCache != null) {
+                                                // SYNCHRONOUS 0-ms vector fill — renders razor-sharp on the very next frame!
                                                 localFilledMask[hitRegion.id] = true
                                                 if (curColor in localDoneByColor.indices) localDoneByColor[curColor]++
                                                 localFilledTotal++
                                                 localFillTick++
-                                                backingRevision++
                                                 guidanceText = null
                                                 guidanceColorNumber = null
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1266,7 +1243,7 @@ fun ColoringScreen(
                         Text("Tentar novamente")
                     }
                 }
-            } else if (loadedGeometry == null || vectorCache == null || backingState == null) {
+            } else if (loadedGeometry == null || vectorCache == null) {
                 Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -1281,16 +1258,15 @@ fun ColoringScreen(
                 }
             } else {
                 val vc = vectorCache!!
-                val bs = backingState!!
-                // Silky 60-120fps Hardware-Accelerated Backing Bitmap + Viewport-Culled Vector Canvas
+                val hdOverlayPaint = hdShadingState?.overlayPaint
+                // Silky 60-120fps Resolution-Independent Vector Canvas + Border-Clean Full-HD Light & Shadow
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("coloring_canvas")
                 ) {
-                    // Observe immediate local fill tick & backing bitmap revisions
+                    // Observe immediate local fill tick, timelapse updates & HD shading readiness
                     val tick = localFillTick
-                    val rev = backingRevision
                     val w = size.width
                     val h = size.height
                     val boardSize = min(w, h) * 0.94f
@@ -1315,78 +1291,103 @@ fun ColoringScreen(
                         size = Size(paperDim, paperDim)
                     )
 
-                    // Viewport bounds in normalized 0..1000 canvas space for tile & label culling
-                    val visMinX = ((-originX) / unitScale - 20f).coerceIn(0f, 1000f)
-                    val visMaxX = ((w - originX) / unitScale + 20f).coerceIn(0f, 1000f)
-                    val visMinY = ((-originY) / unitScale - 20f).coerceIn(0f, 1000f)
-                    val visMaxY = ((h - originY) / unitScale + 20f).coerceIn(0f, 1000f)
+                    // Viewport bounds in normalized 0..1000 canvas space for tight O(1) culling
+                    val visMinX = ((-originX) / unitScale - 8f).coerceIn(0f, 1000f)
+                    val visMaxX = ((w - originX) / unitScale + 8f).coerceIn(0f, 1000f)
+                    val visMinY = ((-originY) / unitScale - 8f).coerceIn(0f, 1000f)
+                    val visMaxY = ((h - originY) / unitScale + 8f).coerceIn(0f, 1000f)
 
-                    val activeIds = if (!isArtworkComplete && !isTimelapsePlaying && selectedColorNumber in vc.colorRegionIds.indices) {
+                    val showAllComplete = isArtworkComplete && !isTimelapsePlaying
+                    val activeIds = if (!showAllComplete && !isTimelapsePlaying && selectedColorNumber in vc.colorRegionIds.indices) {
                         vc.colorRegionIds[selectedColorNumber]
                     } else {
                         null
                     }
 
+                    val totalCount = vc.regionPaths.size
+                    val rPaths = vc.regionPaths
+                    val rMinX = vc.regionMinX
+                    val rMaxX = vc.regionMaxX
+                    val rMinY = vc.regionMinY
+                    val rMaxY = vc.regionMaxY
+                    val cNumArr = vc.regionColorNumbers
+                    val colorArgbArr = vc.colorArgbByNumber
+                    val hasAnyPainted = showAllComplete ||
+                        (if (isTimelapsePlaying) visibleSet.isNotEmpty() else effectiveFilledCount > 0)
+
                     withTransform({
                         translate(left = originX, top = originY)
                         scale(scaleX = unitScale, scaleY = unitScale, pivot = Offset.Zero)
                     }) {
-                        if (isArtworkComplete && !isTimelapsePlaying) {
-                            // Completed artwork displays the EXACT painted colors (zero sudden color shift!)
-                            drawImage(
-                                image = bs.imageBitmap,
-                                dstOffset = IntOffset.Zero,
-                                dstSize = IntSize(1000, 1000),
-                                filterQuality = FilterQuality.High
-                            )
-                        } else {
-                            val nc = drawContext.canvas.nativeCanvas
+                        val nc = drawContext.canvas.nativeCanvas
 
-                            // 1. Active selected color lavender fill + GPU hatch directly from cached IDs (0 allocations!)
-                            if (activeIds != null && activeIds.isNotEmpty()) {
+                        // 1. Visible PAINTED regions rendered as 100% razor-sharp native screen-space vectors
+                        //    + border-clean Full-HD Light & Shadow overlay (crisp at 1x, 5x, AND 10x zoom!)
+                        if (hasAnyPainted && tick >= 0) {
+                            // Micro-seal (< 0.45 physical px per side) eliminates anti-alias hairlines between adjacent
+                            // painted shapes; unpainted regions drawn on top in Step 2 trim 100% of any overhang!
+                            paintedFillPaint.strokeWidth = (0.85f / unitScale).coerceIn(0.06f, 1.15f)
+                            for (id in 0 until totalCount) {
+                                val painted = showAllComplete ||
+                                    if (isTimelapsePlaying) (id in visibleSet) else localFilledMask[id]
+                                if (!painted) continue
+                                if (rMaxX[id] < visMinX || rMinX[id] > visMaxX ||
+                                    rMaxY[id] < visMinY || rMinY[id] > visMaxY
+                                ) continue
+
+                                val rPath = rPaths[id]
+                                val cNum = cNumArr[id]
+                                paintedFillPaint.color = if (cNum in colorArgbArr.indices) {
+                                    colorArgbArr[cNum]
+                                } else {
+                                    android.graphics.Color.LTGRAY
+                                }
+                                nc.drawPath(rPath, paintedFillPaint)
+                                if (hdOverlayPaint != null) {
+                                    nc.drawPath(rPath, hdOverlayPaint)
+                                }
+                            }
+                        }
+
+                        // 2. Visible UNPAINTED regions drawn on top: trims paint to EXACT vector border + crisp outlines
+                        if (!showAllComplete) {
+                            val baseStroke = (1.25f / unitScale).coerceIn(0.08f, 1.45f)
+                            baseOutlinePaint.strokeWidth = baseStroke
+                            val hasActive = activeIds != null && activeIds.isNotEmpty()
+                            if (hasActive) {
                                 val hs = 1f / scale.coerceIn(1f, 3.5f)
                                 hatchMatrix.setScale(hs, hs)
                                 hatchShader.setLocalMatrix(hatchMatrix)
-                                for (rid in activeIds) {
-                                    if (!localFilledMask[rid]) {
-                                        val rPath = vc.regionPaths[rid]
-                                        nc.drawPath(rPath, activeFillPaint)
-                                        nc.drawPath(rPath, activeHatchPaint)
-                                    }
+                            }
+                            for (id in 0 until totalCount) {
+                                val painted = if (isTimelapsePlaying) (id in visibleSet) else localFilledMask[id]
+                                if (painted) continue
+                                if (rMaxX[id] < visMinX || rMinX[id] > visMaxX ||
+                                    rMaxY[id] < visMinY || rMinY[id] > visMaxY
+                                ) continue
+
+                                val rPath = rPaths[id]
+                                // Pure vector white fill trims 100% of neighbor painted micro-seal at border!
+                                if (hasAnyPainted) {
+                                    nc.drawPath(rPath, unpaintedMaskPaint)
                                 }
-                            }
-
-                            // 2. Viewport-culled static vector outlines (ONLY visible 4x4 tiles — never rebuilt on taps!)
-                            val baseStroke = (1.20f / scale).coerceIn(0.22f, 1.35f)
-                            baseOutlinePaint.strokeWidth = baseStroke
-                            val tx0 = (visMinX / 250f).toInt().coerceIn(0, 3)
-                            val tx1 = (visMaxX / 250f).toInt().coerceIn(0, 3)
-                            val ty0 = (visMinY / 250f).toInt().coerceIn(0, 3)
-                            val ty1 = (visMaxY / 250f).toInt().coerceIn(0, 3)
-                            for (ty in ty0..ty1) {
-                                val row = ty * 4
-                                for (tx in tx0..tx1) {
-                                    nc.drawPath(vc.outlineTiles[row + tx], baseOutlinePaint)
+                                if (hasActive && cNumArr[id] == selectedColorNumber) {
+                                    nc.drawPath(rPath, activeFillPaint)
+                                    nc.drawPath(rPath, activeHatchPaint)
                                 }
+                                nc.drawPath(rPath, baseOutlinePaint)
                             }
 
-                            // 3. All painted regions in ONE 1024x1024 GPU texture blit (also seals borders cleanly!)
-                            if ((bs.stampedIds.isNotEmpty() || rev > 0) && bs.stampedIds.isNotEmpty()) {
-                                drawImage(
-                                    image = bs.imageBitmap,
-                                    dstOffset = IntOffset.Zero,
-                                    dstSize = IntSize(1000, 1000),
-                                    filterQuality = FilterQuality.Medium
-                                )
-                            }
-
-                            // 4. Crisp purple border highlight on active unfilled shapes (0 Path allocs!)
+                            // 3. Crisp purple border highlight on active unfilled shapes
                             if (activeIds != null && activeIds.isNotEmpty()) {
-                                activeOutlinePaint.strokeWidth = (baseStroke * 1.45f).coerceIn(0.42f, 2.0f)
+                                activeOutlinePaint.strokeWidth = (baseStroke * 1.45f).coerceIn(0.14f, 2.2f)
                                 for (rid in activeIds) {
-                                    if (!localFilledMask[rid]) {
-                                        nc.drawPath(vc.regionPaths[rid], activeOutlinePaint)
-                                    }
+                                    val painted = if (isTimelapsePlaying) (rid in visibleSet) else localFilledMask[rid]
+                                    if (painted) continue
+                                    if (rMaxX[rid] < visMinX || rMinX[rid] > visMaxX ||
+                                        rMaxY[rid] < visMinY || rMinY[rid] > visMaxY
+                                    ) continue
+                                    nc.drawPath(rPaths[rid], activeOutlinePaint)
                                 }
                             }
                         }
