@@ -183,13 +183,161 @@ private class CanvasVectorCache(
 
 private class HdShadingOverlayState(
     val overlayBitmap: Bitmap,
-    val overlayPaint: Paint
+    val overlayPaint: Paint,
+    val inkBitmap: Bitmap,
+    val inkPaint: Paint
 )
+
+/**
+ * Appends a corner-preserving smooth Quadratic Bézier closed loop to [path].
+ * True geometric corners and long straight strokes stay razor-sharp (`lineTo`),
+ * while curved contours flow smoothly (`quadTo`) with zero polygonal faceting at 10x zoom.
+ */
+private fun appendSmoothVectorLoop(path: android.graphics.Path, coords: FloatArray) {
+    val n = coords.size / 2
+    if (n < 3) return
+    val sharp = BooleanArray(n)
+    for (i in 0 until n) {
+        val p = (i - 1 + n) % n
+        val q = (i + 1) % n
+        val ix = coords[i * 2]
+        val iy = coords[i * 2 + 1]
+        val ax = ix - coords[p * 2]
+        val ay = iy - coords[p * 2 + 1]
+        val bx = coords[q * 2] - ix
+        val by = coords[q * 2 + 1] - iy
+        val la = hypot(ax, ay)
+        val lb = hypot(bx, by)
+        sharp[i] = if (la < 1e-4f || lb < 1e-4f) {
+            true
+        } else {
+            val cosAngle = (ax * bx + ay * by) / (la * lb)
+            (cosAngle < 0.80f) || (la > 26f) || (lb > 26f)
+        }
+    }
+    val x0 = coords[0]
+    val y0 = coords[1]
+    val xLast = coords[(n - 1) * 2]
+    val yLast = coords[(n - 1) * 2 + 1]
+    val startX = if (sharp[0]) x0 else (xLast + x0) * 0.5f
+    val startY = if (sharp[0]) y0 else (yLast + y0) * 0.5f
+    path.moveTo(startX, startY)
+    for (i in 0 until n) {
+        val next = (i + 1) % n
+        val ix = coords[i * 2]
+        val iy = coords[i * 2 + 1]
+        val nx = coords[next * 2]
+        val ny = coords[next * 2 + 1]
+        if (sharp[i]) {
+            if (i > 0) path.lineTo(ix, iy)
+            if (!sharp[next]) {
+                path.lineTo((ix + nx) * 0.5f, (iy + ny) * 0.5f)
+            }
+        } else {
+            val endX = if (sharp[next]) nx else (ix + nx) * 0.5f
+            val endY = if (sharp[next]) ny else (iy + ny) * 0.5f
+            path.quadTo(ix, iy, endX, endY)
+        }
+    }
+    path.close()
+}
+
+/**
+ * Extracts crisp, hand-drawn coloring-book dark ink linework from the Full-HD artwork
+ * via a fast separable 9x9 Black-Hat detector + 1px SDF anti-alias smoothstep pass.
+ * Preserves fine details (eyes, petals, car number, palm fronds) while ignoring large dark fills.
+ */
+private fun buildInkLineworkBitmap(sourceFullHd: Bitmap): Bitmap {
+    val w = sourceFullHd.width
+    val h = sourceFullHd.height
+    val total = w * h
+    val pixels = IntArray(total)
+    sourceFullHd.getPixels(pixels, 0, w, 0, 0, w, h)
+
+    val luma = IntArray(total)
+    for (i in 0 until total) {
+        val c = pixels[i]
+        val r = (c ushr 16) and 0xFF
+        val g = (c ushr 8) and 0xFF
+        val b = c and 0xFF
+        luma[i] = (77 * r + 150 * g + 29 * b) ushr 8
+    }
+
+    // Separable 9x9 morphological dilation (local bright neighborhood)
+    val rad = 4
+    val hMax = IntArray(total)
+    for (y in 0 until h) {
+        val row = y * w
+        for (x in 0 until w) {
+            var mx = 0
+            val x0 = (x - rad).coerceAtLeast(0)
+            val x1 = (x + rad).coerceAtMost(w - 1)
+            for (k in x0..x1) {
+                val v = luma[row + k]
+                if (v > mx) mx = v
+            }
+            hMax[row + x] = mx
+        }
+    }
+    val rawAlpha = FloatArray(total)
+    for (y in 0 until h) {
+        val y0 = (y - rad).coerceAtLeast(0)
+        val y1 = (y + rad).coerceAtMost(h - 1)
+        val row = y * w
+        for (x in 0 until w) {
+            val l = luma[row + x]
+            if (l >= 116) continue
+            var mx = 0
+            for (yy in y0..y1) {
+                val v = hMax[yy * w + x]
+                if (v > mx) mx = v
+            }
+            val valley = mx - l
+            if (valley > 28) {
+                val darkFactor = ((116 - l) / 58f).coerceIn(0f, 1f)
+                val valleyFactor = ((valley - 28) / 48f).coerceIn(0f, 1f)
+                rawAlpha[row + x] = darkFactor * valleyFactor
+            }
+        }
+    }
+
+    // Gentle 1px separable [1, 2, 1] anti-alias filter + crisp smoothstep curve for silky 1x..10x zoom
+    val tempA = FloatArray(total)
+    for (y in 0 until h) {
+        val row = y * w
+        for (x in 0 until w) {
+            val lVal = if (x > 0) rawAlpha[row + x - 1] else rawAlpha[row + x]
+            val cVal = rawAlpha[row + x]
+            val rVal = if (x < w - 1) rawAlpha[row + x + 1] else rawAlpha[row + x]
+            tempA[row + x] = (lVal + cVal * 2f + rVal) * 0.25f
+        }
+    }
+    val outPx = IntArray(total)
+    val inkRgb = 0x001E1928
+    for (y in 0 until h) {
+        val row = y * w
+        val rowUp = if (y > 0) (y - 1) * w else row
+        val rowDn = if (y < h - 1) (y + 1) * w else row
+        for (x in 0 until w) {
+            val s = (tempA[rowUp + x] + tempA[row + x] * 2f + tempA[rowDn + x]) * 0.25f
+            if (s <= 0.14f) continue
+            val t = ((s - 0.14f) / 0.56f).coerceIn(0f, 1f)
+            val smooth = t * t * (3f - 2f * t)
+            val a = (smooth * 226f).toInt().coerceIn(0, 226)
+            if (a > 0) {
+                outPx[row + x] = (a shl 24) or inkRgb
+            }
+        }
+    }
+    return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+        setPixels(outPx, 0, w, 0, 0, w, h)
+    }
+}
 
 /**
  * Builds a silky, zero-pixelation interior Light & Shadow Fade overlay (`256x256` masked Gaussian fade
  * bilinearly filtered inside crisp vector paths):
- * - Completely excludes WebP block noise and dark edge-outline pixels near region borders.
+ * - Completely excludes WebP block noise and dark ink/edge-outline pixels near region borders.
  * - Uses masked normalized Gaussian blur STRICTLY within each region (`idPx == rid`) so neighbor
  *   colors or outlines NEVER bleed across borders.
  * - Smoothly fades out at boundaries and dissolves subtle shading across painted areas without any
@@ -245,16 +393,23 @@ private fun buildHdShadingOverlayBitmap(
         downBmp.recycle()
     }
 
-    // 4. Compute raw signed delta luminance relative to swatch luminance strictly on interior pixels
+    // 4. Compute raw signed delta luminance relative to swatch luminance strictly on non-ink interior pixels
     val rawDelta = FloatArray(totalPixels)
+    val isExcluded = BooleanArray(totalPixels)
     val regionCount = vc.regionColorNumbers.size
     val colorArgbByNumber = vc.colorArgbByNumber
     val regionColorNumbers = vc.regionColorNumbers
 
     for (i in 0 until totalPixels) {
-        if (isBorder[i]) continue
+        if (isBorder[i]) {
+            isExcluded[i] = true
+            continue
+        }
         val encoded = idPx[i] and 0x00FFFFFF
-        if (encoded <= 0 || encoded > regionCount) continue
+        if (encoded <= 0 || encoded > regionCount) {
+            isExcluded[i] = true
+            continue
+        }
         val colorNum = regionColorNumbers[encoded - 1]
         val swatchArgb = if (colorNum in colorArgbByNumber.indices) colorArgbByNumber[colorNum] else continue
 
@@ -268,7 +423,12 @@ private fun buildHdShadingOverlayBitmap(
 
         val ySwatch = (77 * sR + 150 * sG + 29 * sB) / 256f
         val yOrig = (77 * oR + 150 * oG + 29 * oB) / 256f
-        rawDelta[i] = (yOrig - ySwatch).coerceIn(-64f, 64f)
+        // Exclude dark internal ink line pixels so they never smudge light painted regions
+        if (yOrig < 92f && (ySwatch - yOrig) > 35f) {
+            isExcluded[i] = true
+            continue
+        }
+        rawDelta[i] = (yOrig - ySwatch).coerceIn(-56f, 56f)
     }
 
     // 5. Masked Normalized Separable Gaussian Blur (radius = 4 on 256px = ~16px silky airbrush fade on 1024px)
@@ -287,7 +447,7 @@ private fun buildHdShadingOverlayBitmap(
                 val nx = x + k
                 if (nx < 0 || nx >= size) continue
                 val ni = row + nx
-                if (idPx[ni] == rid && !isBorder[ni]) {
+                if (idPx[ni] == rid && !isExcluded[ni]) {
                     val w = weights[k + 4]
                     sum += rawDelta[ni] * w
                     wSum += w
@@ -514,13 +674,7 @@ fun ColoringScreen(
                 val p = rPaths[id]
                 p.fillType = android.graphics.Path.FillType.EVEN_ODD
                 for (coords in region.loops) {
-                    val ptCount = coords.size / 2
-                    if (ptCount < 3) continue
-                    p.moveTo(coords[0], coords[1])
-                    for (i in 1 until ptCount) {
-                        p.lineTo(coords[i * 2], coords[i * 2 + 1])
-                    }
-                    p.close()
+                    appendSmoothVectorLoop(p, coords)
                 }
                 rColors[id] = region.colorNumber
                 rMinX[id] = region.minX
@@ -808,7 +962,7 @@ fun ColoringScreen(
         }
     }
 
-    // Pre-build border-clean Full-HD Light & Shadow overlay shader OFF the main thread
+    // Pre-build border-clean Full-HD Light & Shadow shader + crisp coloring-book ink linework OFF UI thread
     var hdShadingState by remember(artwork.id) { mutableStateOf<HdShadingOverlayState?>(null) }
 
     LaunchedEffect(artwork.id, vectorCache, loadedBitmap) {
@@ -818,6 +972,7 @@ fun ColoringScreen(
         val built = withContext(Dispatchers.Default) {
             runCatching {
                 val overlayBmp = buildHdShadingOverlayBitmap(vc, sourceBmp)
+                val inkBmp = buildInkLineworkBitmap(sourceBmp)
                 val shaderMatrix = Matrix().apply {
                     setScale(1000f / overlayBmp.width.toFloat(), 1000f / overlayBmp.height.toFloat())
                 }
@@ -828,9 +983,12 @@ fun ColoringScreen(
                     style = Paint.Style.FILL
                     shader = bmpShader
                 }
+                val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                 HdShadingOverlayState(
                     overlayBitmap = overlayBmp,
-                    overlayPaint = paint
+                    overlayPaint = paint,
+                    inkBitmap = inkBmp,
+                    inkPaint = inkPaint
                 )
             }.getOrNull()
         }
@@ -843,8 +1001,8 @@ fun ColoringScreen(
         val hb = Bitmap.createBitmap(tile, tile, Bitmap.Config.ARGB_8888)
         val hc = android.graphics.Canvas(hb)
         val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color(0xFFC7BDDD).toArgb()
-            strokeWidth = 2.4f
+            color = Color(0xFFCBBEE6).toArgb()
+            strokeWidth = 2.0f
             style = Paint.Style.STROKE
         }
         hc.drawLine(0f, tile.toFloat(), tile.toFloat(), 0f, lp)
@@ -853,6 +1011,7 @@ fun ColoringScreen(
         BitmapShader(hb, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
     }
     val hatchMatrix = remember { Matrix() }
+    val inkDstRect = remember { android.graphics.RectF(0f, 0f, 1000f, 1000f) }
     val paintedFillPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL_AND_STROKE
@@ -869,7 +1028,7 @@ fun ColoringScreen(
     val activeFillPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color(0xFFEAE4F6).toArgb()
+            color = Color(0xFFEDE8F8).toArgb()
         }
     }
     val activeHatchPaint = remember(hatchShader) {
@@ -878,10 +1037,11 @@ fun ColoringScreen(
             shader = hatchShader
         }
     }
+    // Ultra-discreet, firm light-gray zone dividers (Happy Color style — vanish once painted)
     val baseOutlinePaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color(0xFFA9A0B6).toArgb()
+            color = Color(0xFFC9C3D4).toArgb()
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
         }
@@ -889,12 +1049,23 @@ fun ColoringScreen(
     val activeOutlinePaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color(0xFF5D4B82).toArgb()
+            color = Color(0xFF685296).toArgb()
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
         }
     }
 
+    val numberHaloPaint = remember(density) {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+            color = Color(0xECFFFEFC).toArgb()
+        }
+    }
     val numberPaint = remember(density) {
         Paint().apply {
             isAntiAlias = true
@@ -1280,8 +1451,13 @@ fun ColoringScreen(
                 }
             } else {
                 val vc = vectorCache!!
-                val hdOverlayPaint = hdShadingState?.overlayPaint
-                // Silky 60-120fps Resolution-Independent Vector Canvas + Border-Clean Full-HD Light & Shadow
+                val shadingState = hdShadingState
+                val hdOverlayPaint = shadingState?.overlayPaint
+                // Silky 60-120fps Happy Color Vector Canvas:
+                // 1) Smooth corner-aware Bézier vector fills + silky interior lighting
+                // 2) Ultra-discreet unpainted color-zone borders
+                // 3) Crisp hand-drawn black-ink linework overlay across unpainted & painted areas
+                // 4) Crisp haloed screen-space numbers
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1343,12 +1519,9 @@ fun ColoringScreen(
                     }) {
                         val nc = drawContext.canvas.nativeCanvas
 
-                        // 1. Visible PAINTED regions rendered as 100% razor-sharp native screen-space vectors
-                        //    + border-clean Full-HD Light & Shadow overlay (crisp at 1x, 5x, AND 10x zoom!)
+                        // 1. Visible PAINTED regions: exact swatch smooth Bézier vectors + silky interior light/shadow
                         if (hasAnyPainted && tick >= 0) {
-                            // Micro-seal (< 0.45 physical px per side) eliminates anti-alias hairlines between adjacent
-                            // painted shapes; unpainted regions drawn on top in Step 2 trim 100% of any overhang!
-                            paintedFillPaint.strokeWidth = (0.85f / unitScale).coerceIn(0.06f, 1.15f)
+                            paintedFillPaint.strokeWidth = (0.75f / unitScale).coerceIn(0.05f, 1.0f)
                             for (id in 0 until totalCount) {
                                 val painted = showAllComplete ||
                                     if (isTimelapsePlaying) (id in visibleSet) else localFilledMask[id]
@@ -1371,9 +1544,9 @@ fun ColoringScreen(
                             }
                         }
 
-                        // 2. Visible UNPAINTED regions drawn on top: trims paint to EXACT vector border + crisp outlines
+                        // 2. Visible UNPAINTED regions: exact border trim + active tint + discreet light-gray zone lines
+                        val baseStroke = (0.90f / unitScale).coerceIn(0.06f, 1.15f)
                         if (!showAllComplete) {
-                            val baseStroke = (1.25f / unitScale).coerceIn(0.08f, 1.45f)
                             baseOutlinePaint.strokeWidth = baseStroke
                             val hasActive = activeIds != null && activeIds.isNotEmpty()
                             if (hasActive) {
@@ -1389,7 +1562,6 @@ fun ColoringScreen(
                                 ) continue
 
                                 val rPath = rPaths[id]
-                                // Pure vector white fill trims 100% of neighbor painted micro-seal at border!
                                 if (hasAnyPainted) {
                                     nc.drawPath(rPath, unpaintedMaskPaint)
                                 }
@@ -1399,27 +1571,32 @@ fun ColoringScreen(
                                 }
                                 nc.drawPath(rPath, baseOutlinePaint)
                             }
+                        }
 
-                            // 3. Crisp purple border highlight on active unfilled shapes
-                            if (activeIds != null && activeIds.isNotEmpty()) {
-                                activeOutlinePaint.strokeWidth = (baseStroke * 1.45f).coerceIn(0.14f, 2.2f)
-                                for (rid in activeIds) {
-                                    val painted = if (isTimelapsePlaying) (rid in visibleSet) else localFilledMask[rid]
-                                    if (painted) continue
-                                    if (rMaxX[rid] < visMinX || rMinX[rid] > visMaxX ||
-                                        rMaxY[rid] < visMinY || rMinY[rid] > visMaxY
-                                    ) continue
-                                    nc.drawPath(rPaths[rid], activeOutlinePaint)
-                                }
+                        // 3. Crisp hand-drawn black-ink coloring-book linework overlay ON TOP of both unpainted & painted!
+                        if (shadingState != null) {
+                            nc.drawBitmap(shadingState.inkBitmap, null, inkDstRect, shadingState.inkPaint)
+                        }
+
+                        // 4. Firm purple outline highlight on active unfilled shapes (clearly visible above ink lines)
+                        if (!showAllComplete && activeIds != null && activeIds.isNotEmpty()) {
+                            activeOutlinePaint.strokeWidth = (1.35f / unitScale).coerceIn(0.12f, 1.85f)
+                            for (rid in activeIds) {
+                                val painted = if (isTimelapsePlaying) (rid in visibleSet) else localFilledMask[rid]
+                                if (painted) continue
+                                if (rMaxX[rid] < visMinX || rMinX[rid] > visMaxX ||
+                                    rMaxY[rid] < visMinY || rMinY[rid] > visMaxY
+                                ) continue
+                                nc.drawPath(rPaths[rid], activeOutlinePaint)
                             }
                         }
                     }
 
-                    // 5. Viewport-culled crisp screen-space numbers (zero per-frame allocations!)
+                    // 5. Viewport-culled crisp screen-space numbers with clean paper halo (zero per-frame allocations!)
                     if (!isArtworkComplete && !isTimelapsePlaying && tick >= 0) {
                         val nativeCanvas = drawContext.canvas.nativeCanvas
-                        val selectedClrArgb = Color(0xFF231A30).toArgb()
-                        val defaultClrArgb = Color(0xFF837992).toArgb()
+                        val selectedClrArgb = Color(0xFF1F172C).toArgb()
+                        val defaultClrArgb = Color(0xFF4F465E).toArgb()
                         val totalCount = vc.regionPaths.size
                         val lxArr = vc.labelX
                         val lyArr = vc.labelY
@@ -1440,17 +1617,16 @@ fun ColoringScreen(
                             val lx = originX + rx * unitScale
                             val ly = originY + ry * unitScale
 
-                            if (screenRadius >= 7.5f || (isSelected && screenRadius >= 3.8f)) {
-                                val digitScale = if (cNum >= 100) 0.72f else 0.90f
-                                val fontSizePx = (screenRadius * digitScale).coerceIn(11f, 36f)
+                            if (screenRadius >= 7.2f || (isSelected && screenRadius >= 3.8f)) {
+                                val digitScale = if (cNum >= 100) 0.72f else 0.88f
+                                val fontSizePx = (screenRadius * digitScale).coerceIn(11f, 34f)
+                                val baselineY = ly + fontSizePx * 0.35f
+                                numberHaloPaint.textSize = fontSizePx
+                                numberHaloPaint.strokeWidth = (fontSizePx * 0.22f).coerceIn(2.2f, 5.5f)
+                                nativeCanvas.drawText(lblArr[id], lx, baselineY, numberHaloPaint)
                                 numberPaint.textSize = fontSizePx
                                 numberPaint.color = if (isSelected) selectedClrArgb else defaultClrArgb
-                                nativeCanvas.drawText(
-                                    lblArr[id],
-                                    lx,
-                                    ly + fontSizePx * 0.35f,
-                                    numberPaint
-                                )
+                                nativeCanvas.drawText(lblArr[id], lx, baselineY, numberPaint)
                             }
                         }
                     }
